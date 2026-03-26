@@ -1,0 +1,2888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CORAL — Balloon SAT Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root {
+  --bg:     #0e1117;
+  --panel:  #161b22;
+  --border: #30363d;
+  --accent: #1f6feb;
+  --green:  #22c55e;
+  --red:    #ef4444;
+  --orange: #f97316;
+  --yellow: #eab308;
+  --text:   #e6edf3;
+  --muted:  #8b949e;
+  --radius: 10px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+::-webkit-scrollbar { width: 6px !important; height: 6px !important; }
+::-webkit-scrollbar-track { background: transparent !important; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.25) !important; border-radius: 3px !important; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.4) !important; }
+::-webkit-scrollbar-button { display: none !important; width: 0 !important; height: 0 !important; }
+::-webkit-scrollbar-corner { background: transparent !important; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 13.5px;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── TOP BAR ── */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  height: 44px;
+  padding: 0 18px;
+}
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.topbar-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.topbar-title span { color: var(--muted); font-size: 0.75rem; font-weight: 400; }
+
+/* ── MAIN LAYOUT — map+right on top, bottom bar below ── */
+.main-container {
+  display: grid;
+  grid-template-columns: 1fr 310px;
+  grid-template-rows: 1fr 160px;
+  flex: 1;
+  overflow: hidden;
+}
+.bottom-bar {
+  grid-column: 1 / -1;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  padding: 8px 12px;
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  height: 160px;
+  flex-shrink: 0;
+}
+.bottom-section {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  flex-shrink: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.bottom-bar .sec-title {
+  margin-top: 0;
+  margin-bottom: 4px;
+  padding-bottom: 2px;
+}
+.bottom-bar .field-row {
+  margin-bottom: 2px;
+}
+.bottom-bar .time-ctrl-step {
+  gap: 2px;
+}
+.bottom-bar .btn-step {
+  padding: 2px 6px;
+  font-size: 0.68rem;
+}
+.bottom-bar .sat-list {
+  max-height: 52px;
+}
+/* Satellite load popup */
+.sat-popup-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 9999;
+  display: flex; align-items: center; justify-content: center;
+}
+.sat-popup {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  padding: 20px 24px; width: 380px; max-height: 80vh; overflow-y: auto;
+}
+.sat-popup .sec-title { margin-top: 0; }
+.sat-popup-close {
+  float: right; background: none; border: none; color: var(--muted); font-size: 1.2rem;
+  cursor: pointer; padding: 0 4px;
+}
+.sat-popup-close:hover { color: var(--text); }
+#satCatalogList::-webkit-scrollbar { width: 5px; }
+#satCatalogList::-webkit-scrollbar-track { background: transparent; }
+#satCatalogList::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.25); border-radius: 3px; }
+#satCatalogList::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.4); }
+#satCatalogList::-webkit-scrollbar-button { display: none; }
+/* Catalog toggle list */
+.sat-toggle-item {
+  display: flex; align-items: center; gap: 6px; padding: 3px 6px;
+  border-radius: 4px; cursor: pointer; white-space: nowrap;
+}
+.sat-toggle-item:hover { background: rgba(255,255,255,0.05); }
+.sat-toggle-item .sat-toggle-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+}
+.sat-toggle-item .sat-toggle-name {
+  flex: 1; overflow: hidden; text-overflow: ellipsis; font-size: 0.73rem;
+}
+.sat-toggle-item .sat-toggle-norad {
+  font-size: 0.62rem; color: var(--muted); font-family: monospace;
+}
+.sat-toggle-item input[type="checkbox"] {
+  accent-color: var(--accent); cursor: pointer; flex-shrink: 0;
+}
+.sat-color-pick {
+  width: 14px; height: 14px; padding: 0; border: 1px solid rgba(255,255,255,0.3);
+  border-radius: 50%; cursor: pointer; flex-shrink: 0; background: none;
+  -webkit-appearance: none; appearance: none;
+}
+.sat-color-pick::-webkit-color-swatch-wrapper { padding: 0; }
+.sat-color-pick::-webkit-color-swatch { border: none; border-radius: 50%; }
+
+/* ── SIDEBARS ── */
+.sidebar {
+  background: var(--panel);
+  overflow-y: auto;
+  padding: 14px 14px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sidebar-right {
+  border-left: 1px solid var(--border);
+  overflow-y: hidden;
+}
+.sidebar-right-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.sidebar-right-fixed {
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.sec-title {
+  font-size: 0.67rem;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 5px;
+  margin-bottom: 8px;
+  margin-top: 6px;
+}
+.sidebar-right .sec-title { margin-top: 10px; }
+.sidebar-right > div > div:first-child > .sec-title { margin-top: 0; }
+.field-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.field-row label {
+  font-size: 0.78rem;
+  color: var(--muted);
+  min-width: 30px;
+  flex-shrink: 0;
+}
+.field-row input[type=text],
+.field-row input[type=number] {
+  flex: 1;
+  min-width: 0;
+  background: #21262d;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 5px 8px;
+  font-size: 0.82rem;
+  font-family: 'Cascadia Code','Consolas', monospace;
+  outline: none;
+  transition: border-color .15s;
+}
+.field-row input:focus { border-color: var(--accent); }
+.field-row select {
+  flex: 1;
+  background: #21262d;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 5px 8px;
+  font-size: 0.78rem;
+  outline: none;
+}
+
+.btn {
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s, opacity .15s;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: #2d82ff; }
+.btn-primary:disabled { opacity: .45; cursor: not-allowed; }
+.btn-secondary { background: #21262d; color: var(--text); border: 1px solid var(--border); }
+.btn-secondary:hover { border-color: var(--accent); }
+.btn-small { padding: 4px 10px; font-size: 0.75rem; }
+
+.tle-drop {
+  background: #21262d;
+  border: 1.5px dashed var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  cursor: pointer;
+  transition: border-color .2s;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.tle-drop:hover, .tle-drop.drag-over { border-color: var(--accent); color: var(--accent); }
+.tle-drop input[type=file] { display: none; }
+
+.sat-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #21262d;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 10px;
+}
+.sat-badge .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--yellow); flex-shrink: 0; }
+.sat-badge .name { font-size: 0.85rem; font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sat-badge .norad { font-size: 0.68rem; color: var(--muted); font-family: monospace; }
+
+.stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.stats-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.stat {
+  background: #21262d;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 9px;
+}
+.stat-label { font-size: 0.6rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.stat-val {
+  font-size: 0.88rem;
+  font-weight: 700;
+  margin-top: 2px;
+  font-family: 'Cascadia Code','Consolas', monospace;
+  color: var(--text);
+}
+.stat-unit { font-size: 0.65rem; color: var(--muted); font-weight: 400; display: block; }
+
+.vis-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #21262d;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.vis-dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  transition: background .3s;
+}
+.vis-visible .vis-dot { background: var(--green); box-shadow: 0 0 8px rgba(34,197,94,0.5); }
+.vis-hidden  .vis-dot { background: var(--red); }
+.vis-visible { color: var(--green); border-color: rgba(34,197,94,0.3); }
+.vis-hidden  { color: var(--red); border-color: rgba(239,68,68,0.2); }
+
+.hint { font-size: 0.68rem; color: var(--muted); line-height: 1.3; margin-top: 3px; }
+
+/* ── PASS PREDICTION ── */
+.pass-list { display: grid; grid-template-columns: repeat(auto-fill, 250px); gap: 5px; max-height: 100%; overflow-y: auto; overflow-x: auto; padding-right: 2px; padding-bottom: 4px; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.25) transparent; align-content: start; }
+.pass-list::-webkit-scrollbar { width: 5px; }
+.pass-list::-webkit-scrollbar-track { background: transparent; }
+.pass-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.25); border-radius: 3px; }
+.pass-list::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.4); }
+.pass-list::-webkit-scrollbar-button { display: none; }
+.pass-card {
+  background: #21262d;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 5px 7px;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+  font-size: 0.72rem;
+  overflow: hidden;
+}
+.pass-card:hover { border-color: var(--accent); background: #272d36; }
+.pass-card.selected { border-color: var(--accent); background: rgba(31,111,235,0.18); box-shadow: 0 0 8px rgba(31,111,235,0.35); border-left: 3px solid var(--accent); }
+.pass-card table { width: 100%; border-collapse: collapse; }
+.pass-card th {
+  font-size: 0.58rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em;
+  padding: 1px 3px; text-align: left; font-weight: 600;
+}
+.pass-card td {
+  padding: 1px 3px; font-family: 'Cascadia Code','Consolas', monospace; font-size: 0.7rem;
+  white-space: nowrap;
+}
+.pass-card .pass-label { font-weight: 700; min-width: 30px; }
+.pass-card .pass-label-aos { color: var(--yellow); }
+.pass-card .pass-label-tca { color: var(--green); }
+.pass-card .pass-label-los { color: var(--orange); }
+.pass-header {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 4px; font-size: 0.7rem; font-weight: 700;
+}
+.pass-header .pass-num { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pass-header .pass-maxel { font-family: 'Cascadia Code','Consolas', monospace; flex-shrink: 0; }
+.pass-maxel-high { color: var(--green); }
+.pass-maxel-med  { color: var(--orange); }
+.pass-maxel-low  { color: var(--red); }
+.predict-status { font-size: 0.72rem; color: var(--muted); text-align: center; padding: 8px; }
+
+/* ── SETTINGS OVERLAY ── */
+.settings-overlay {
+  display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  background: rgba(0,0,0,0.55); z-index: 9999; justify-content: center; align-items: center;
+}
+.settings-overlay.open { display: flex; }
+.settings-panel {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  padding: 24px 28px; min-width: 380px; max-width: 460px; max-height: 85vh; overflow-y: auto;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+}
+.settings-panel .sec-title { margin-top: 16px; }
+.settings-panel .sec-title:first-child { margin-top: 0; }
+.settings-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.settings-header h3 { margin: 0; font-size: 1rem; color: var(--text); }
+.btn-close-settings {
+  background: none; border: none; color: var(--muted); font-size: 1.3rem; cursor: pointer; padding: 2px 6px; border-radius: 4px;
+}
+.btn-close-settings:hover { color: var(--text); background: rgba(255,255,255,0.08); }
+.btn-gear {
+  background: none; border: none; color: var(--muted); font-size: 1rem; cursor: pointer; padding: 4px 10px; border-radius: 6px; transition: all .15s;
+  display: flex; align-items: center; gap: 6px;
+}
+.btn-gear:hover { color: var(--text); background: rgba(255,255,255,0.08); }
+.btn-gear .gear-icon { font-size: 1.5rem; }
+.btn-gear .gear-label { font-size: 0.78rem; font-weight: 600; }
+
+/* ── MULTI-SAT LIST ── */
+.sat-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.sat-list-item {
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 8px; border-radius: 6px;
+  border: 1px solid var(--border); background: #21262d;
+  cursor: pointer; transition: border-color .15s, background .15s;
+  font-size: 0.78rem;
+}
+.sat-list-item:hover { background: #272d36; }
+.sat-list-item.active { border-color: var(--accent); background: rgba(31,111,235,0.1); }
+.sat-list-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.sat-list-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.sat-list-norad { font-size: 0.65rem; color: var(--muted); font-family: monospace; }
+.sat-list-remove {
+  width: 18px; height: 18px; border-radius: 4px; border: none;
+  background: transparent; color: var(--muted); cursor: pointer;
+  font-size: 0.7rem; display: flex; align-items: center; justify-content: center;
+  transition: background .15s, color .15s;
+}
+.sat-list-remove:hover { background: rgba(239,68,68,0.2); color: var(--red); }
+.status-msg {
+  font-size: 0.75rem;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #21262d;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+/* ── MAP AREA ── */
+.graticule-label {
+  font-size: 9px;
+  font-family: 'Cascadia Code','Consolas', monospace;
+  color: rgba(255,255,255,0.6);
+  text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+  white-space: nowrap;
+  pointer-events: none;
+  background: none !important;
+  border: none !important;
+}
+.map-area {
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+  overflow: hidden;
+  min-height: 0;
+  min-width: 0;
+  background: var(--bg);
+}
+.map-wrap {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+  min-width: 0;
+}
+#map {
+  position: absolute;
+  inset: 0;
+}
+.leaflet-container { background: #0a1628 !important; font-family: inherit; }
+.leaflet-tooltip.sat-lbl {
+  background: transparent !important; border: none !important;
+  box-shadow: none !important; color: #e6edf3;
+  font-weight: 700; font-size: 11px; padding: 1px 4px;
+  white-space: nowrap;
+}
+.leaflet-tooltip.sat-lbl::before { display: none !important; }
+
+.map-overlay-utc {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  background: rgba(14,17,23,0.88);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 18px;
+  font-family: 'Cascadia Code','Consolas', monospace;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--green);
+  letter-spacing: .04em;
+  pointer-events: none;
+  white-space: nowrap;
+  text-shadow: 0 0 10px rgba(34,197,94,0.3);
+}
+.map-overlay-gs {
+  position: absolute;
+  bottom: 10px; left: 10px;
+  z-index: 1000;
+  background: rgba(14,17,23,0.85);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-family: 'Cascadia Code','Consolas', monospace;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.map-overlay-reset {
+  position: absolute;
+  bottom: 10px; right: 10px;
+  z-index: 1000;
+  background: rgba(14,17,23,0.88);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0;
+  width: 34px; height: 34px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color .15s, border-color .15s, background .15s;
+  user-select: none;
+}
+.map-overlay-reset:hover {
+  color: var(--text);
+  border-color: var(--accent);
+  background: rgba(14,17,23,0.95);
+}
+.map-overlay-reset svg {
+  width: 18px; height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── TIME CONTROLLER ── */
+.time-ctrl {
+  background: #21262d;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.time-ctrl-mode {
+  display: flex;
+  gap: 4px;
+}
+.btn-live, .btn-sim {
+  flex: 1;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all .15s;
+}
+.btn-live.active { background: var(--green); color: #000; border-color: var(--green); }
+.btn-sim.active  { background: var(--orange); color: #000; border-color: var(--orange); }
+.time-ctrl-inputs {
+  display: none;
+}
+.time-ctrl-inputs.visible { display: flex; flex-direction: column; gap: 3px; }
+.time-ctrl-inputs input[type=date],
+.time-ctrl-inputs input[type=time] {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 4px 8px;
+  font-size: 0.82rem;
+  font-family: 'Cascadia Code','Consolas', monospace;
+  outline: none;
+  color-scheme: dark;
+}
+.time-ctrl-inputs input:focus { border-color: var(--accent); }
+.time-ctrl-step {
+  display: none;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3px;
+}
+.time-ctrl-step.visible { display: grid; }
+.btn-step {
+  padding: 5px 2px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all .12s;
+  text-align: center;
+}
+.btn-step:hover { border-color: var(--accent); color: var(--accent); }
+.time-ctrl-current {
+  display: none;
+  font-family: 'Cascadia Code','Consolas', monospace;
+  font-size: 0.78rem;
+  color: var(--orange);
+  text-align: center;
+  font-weight: 600;
+}
+.time-ctrl-current.visible { display: block; }
+
+.map-pick-active .leaflet-container { cursor: crosshair !important; }
+.map-pick-active .leaflet-interactive { cursor: crosshair !important; }
+.btn-picking { background: var(--orange) !important; color: #000 !important; border-color: var(--orange) !important; }
+
+/* ── TAB TOGGLE ── */
+.tab-toggle { display: flex; gap: 4px; }
+.btn-tab {
+  padding: 4px 24px; border-radius: 6px;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--muted); font-size: 0.78rem; font-weight: 700;
+  cursor: pointer; transition: all .15s; text-align: center;
+}
+.btn-tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.tab-content { display: none; flex: 1; overflow: hidden; }
+.tab-content.active { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+
+/* ── STATS TAB ── */
+.stats-tab-container {
+  flex: 1; overflow-y: auto; padding: 18px 24px; display: flex; flex-direction: column; gap: 18px;
+}
+.stats-kpi-row {
+  display: flex; gap: 12px; flex-wrap: wrap;
+}
+.stats-kpi {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px 18px; min-width: 160px; flex: 1;
+}
+.stats-kpi .kpi-label { font-size: 0.65rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.stats-kpi .kpi-val {
+  font-size: 1.4rem; font-weight: 700; margin-top: 4px;
+  font-family: 'Cascadia Code','Consolas', monospace;
+}
+.stats-chart-box {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px 18px; flex: 1; min-height: 0; overflow: hidden;
+  display: flex; flex-direction: column;
+}
+.stats-chart-box .chart-title {
+  font-size: 0.7rem; font-weight: 700; color: var(--muted); text-transform: uppercase;
+  letter-spacing: .06em; margin-bottom: 8px; flex-shrink: 0;
+}
+.stats-chart-box canvas { width: 100%; flex: 1; min-height: 0; display: block; }
+.stats-placeholder {
+  color: var(--muted); font-size: 0.82rem; text-align: center; padding: 40px 0;
+}
+
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #30363d; border-radius: 99px; }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="topbar-left">
+    <div class="topbar-title">
+      CORAL
+      <span>Balloon SAT Tracker</span>
+    </div>
+  </div>
+  <div class="tab-toggle">
+    <button class="btn-tab active" id="btnTabTrack" onclick="switchTab('track')">SAT TRACK</button>
+    <button class="btn-tab" id="btnTabStats" onclick="switchTab('stats')">STATS</button>
+  </div>
+  <button class="btn-gear" onclick="toggleSettings()" title="Settings"><span class="gear-icon">&#9881;</span><span class="gear-label">Settings</span></button>
+</div>
+
+<!-- SETTINGS OVERLAY -->
+<div class="settings-overlay" id="settingsOverlay" onclick="if(event.target===this)closeSettings()">
+  <div class="settings-panel">
+    <div class="settings-header">
+      <h3>Settings</h3>
+      <button class="btn-close-settings" onclick="closeSettings()">&times;</button>
+    </div>
+
+    <div class="sec-title">Balloon Waypoints</div>
+    <div class="tle-drop" onclick="document.getElementById('wpFile').click()" style="margin-bottom:8px">
+      <input type="file" id="wpFile" accept=".txt" style="display:none">
+      <div>Load waypoint file (.txt)</div>
+      <div style="font-size:0.6rem;margin-top:3px;color:var(--muted)">Format per line: "YYYY-MM-DD HH:MM:SS, Lat, Lon, Alt_m;"</div>
+    </div>
+    <div id="wpStatus" style="font-size:0.72rem;margin-bottom:8px;color:var(--muted)"></div>
+
+    <div class="sec-title">Generate Random Path</div>
+    <div class="field-row">
+      <label style="min-width:50px">Start Lat</label>
+      <input type="number" id="genLat" step="0.0001" value="42.0156">
+      <span class="stat-unit">&deg;N</span>
+    </div>
+    <div class="field-row">
+      <label style="min-width:50px">Start Lon</label>
+      <input type="number" id="genLon" step="0.0001" value="-71.4378">
+      <span class="stat-unit">&deg;E</span>
+    </div>
+    <div class="field-row">
+      <label style="min-width:50px">Start Alt</label>
+      <input type="number" id="genAlt" step="100" value="30000">
+      <span class="stat-unit">m</span>
+    </div>
+    <div class="field-row">
+      <label style="min-width:50px">Avg Speed</label>
+      <input type="number" id="genSpeed" step="1" value="30">
+      <span class="stat-unit">km/h</span>
+    </div>
+    <div class="field-row">
+      <label style="min-width:50px">Days</label>
+      <input type="number" id="genDays" step="1" value="3" min="1" max="30">
+    </div>
+    <button class="btn btn-secondary btn-small" style="width:100%;margin-top:4px" onclick="generateRandomPath()">Generate Random Path</button>
+    <div class="hint">Default start: Cape Cod (42.0156&deg; N, 71.4378&deg; W)</div>
+
+    <div class="sec-title">Transmission Frequency</div>
+    <div class="field-row" style="margin-bottom:8px">
+      <label style="min-width:20px">f<sub>0</sub></label>
+      <input type="number" id="carrierFreqS" step="0.01" min="1" max="100000" style="flex:1">
+      <span class="stat-unit">MHz</span>
+    </div>
+
+    <div class="sec-title">Data Rate</div>
+    <div class="field-row" style="margin-bottom:8px">
+      <label style="min-width:20px">DR</label>
+      <input type="number" id="dataRateS" step="0.01" min="0.01" max="1000000" value="380.00" style="flex:1">
+      <span class="stat-unit">bps</span>
+    </div>
+
+    <div class="sec-title">Track Options</div>
+    <div class="field-row">
+      <label style="min-width:60px;font-size:0.75rem">Orbits</label>
+      <input type="range" id="trackOrbitsS" min="1" max="5" step="0.5" style="flex:1;accent-color:var(--accent);cursor:pointer;height:4px">
+      <span class="stat-unit" id="trackOrbitsValS" style="min-width:28px;text-align:right">3</span>
+    </div>
+
+    <div class="sec-title">Map Style</div>
+    <div class="field-row">
+      <label style="min-width:60px;font-size:0.75rem">Theme</label>
+      <select id="mapStyleS" style="flex:1">
+        <option value="satellite">Satellite (Sentinel-2)</option>
+        <option value="dark">Dark (Black Marble)</option>
+        <option value="topo">Topographic (GEBCO)</option>
+        <option value="light">Light (OpenStreetMap)</option>
+        <option value="darkgray">Dark Gray (mono)</option>
+        <option value="lightgray">Light Gray (mono)</option>
+        <option value="daynight">Day / Night</option>
+      </select>
+    </div>
+
+    <div class="sec-title">Time Scroll (Mouse Wheel)</div>
+    <div class="field-row">
+      <label style="min-width:60px;font-size:0.75rem">Step</label>
+      <select id="scrollStepS" style="flex:1">
+        <option value="1">1 s</option>
+        <option value="10" selected>10 s</option>
+        <option value="60">1 min</option>
+        <option value="600">10 min</option>
+        <option value="1800">30 min</option>
+      </select>
+    </div>
+
+    <button class="btn btn-primary" style="width:100%;margin-top:16px" onclick="applySettings()">Apply</button>
+  </div>
+</div>
+
+<!-- EXPORT OVERLAY -->
+<div class="settings-overlay" id="exportOverlay" onclick="if(event.target===this)document.getElementById('exportOverlay').classList.remove('open')">
+  <div class="settings-panel" style="min-width:500px;max-width:700px">
+    <div class="settings-header">
+      <h3>Pass Predictions Report</h3>
+      <button class="btn-close-settings" onclick="document.getElementById('exportOverlay').classList.remove('open')">&times;</button>
+    </div>
+    <textarea id="exportText" readonly style="width:100%;height:400px;background:#0e1117;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:10px;font-family:'Cascadia Code','Consolas',monospace;font-size:0.75rem;resize:vertical;outline:none"></textarea>
+    <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="navigator.clipboard.writeText(document.getElementById('exportText').value)">Copy to Clipboard</button>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div style="flex:1;overflow:hidden;display:flex;flex-direction:column">
+
+  <!-- Hidden original inputs -->
+  <input type="hidden" id="carrierFreq" value="868">
+  <input type="hidden" id="trackOrbits" value="3">
+  <input type="hidden" id="dataRate" value="380.00">
+  <span id="trackOrbitsVal" style="display:none">3</span>
+
+  <!-- ═══ TAB: SAT TRACK ═══ -->
+  <div class="tab-content active" id="tabTrack">
+  <div class="main-container" style="flex:1;overflow:hidden">
+
+  <!-- CENTER — Map -->
+  <div class="map-area">
+    <div class="map-wrap">
+      <div id="map"></div>
+      <div class="map-overlay-utc" id="utcClock">&mdash;</div>
+      <div class="map-overlay-gs" id="mapGs">Balloon: no waypoints loaded</div>
+      <button class="map-overlay-reset" id="btnResetView" title="Reset world view"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10A15.3 15.3 0 0 1 12 2z"/></svg></button>
+    </div>
+  </div>
+
+  <!-- RIGHT SIDEBAR — Outputs -->
+  <div class="sidebar sidebar-right">
+    <div id="trackSections" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div class="sidebar-right-scroll">
+        <!-- Satellite Position -->
+        <div>
+          <div class="sec-title">Satellite Position (LLA)</div>
+          <div class="stats-grid-3">
+            <div class="stat"><div class="stat-label">Latitude</div><div class="stat-val" id="sLat">&mdash;</div></div>
+            <div class="stat"><div class="stat-label">Longitude</div><div class="stat-val" id="sLon">&mdash;</div></div>
+            <div class="stat"><div class="stat-label">Altitude</div><div class="stat-val" id="sAlt">&mdash;</div></div>
+          </div>
+        </div>
+        <!-- Balloon Position -->
+        <div>
+          <div class="sec-title" style="color:#06b6d4">Balloon Position (LLA)</div>
+          <div class="stats-grid-3">
+            <div class="stat"><div class="stat-label">Latitude</div><div class="stat-val" id="bLat">&mdash;</div></div>
+            <div class="stat"><div class="stat-label">Longitude</div><div class="stat-val" id="bLon">&mdash;</div></div>
+            <div class="stat"><div class="stat-label">Altitude</div><div class="stat-val" id="bAlt">&mdash;</div></div>
+          </div>
+        </div>
+        <!-- Look Angles -->
+        <div>
+          <div class="sec-title">Look Angles (Balloon &rarr; SAT)</div>
+          <div class="stats-grid-3">
+            <div class="stat"><div class="stat-label">Azimuth</div><div class="stat-val" id="sAz">&mdash;</div></div>
+            <div class="stat"><div class="stat-label">Elevation</div><div class="stat-val" id="sEl">&mdash;</div></div>
+            <div class="stat"><div class="stat-label">Range</div><div class="stat-val" id="sRange">&mdash;</div></div>
+          </div>
+        </div>
+        <!-- Dynamics -->
+        <div>
+          <div class="sec-title">Orbital Dynamics</div>
+          <div class="stats-grid-3">
+            <div class="stat"><div class="stat-label">Velocity</div><div class="stat-val" id="sVel">&mdash;</div></div>
+            <div class="stat"><div class="stat-label">Period</div><div class="stat-val" id="sPeriod">&mdash;</div></div>
+            <div class="stat"><div class="stat-label">Orbit #</div><div class="stat-val" id="sOrbitNum">&mdash;</div></div>
+          </div>
+        </div>
+        <!-- Visibility -->
+        <div>
+          <div class="sec-title">Visibility</div>
+          <div class="stats-grid" style="grid-template-columns:1fr 1fr">
+            <div class="stat">
+              <div class="stat-label">Status</div>
+              <div class="stat-val" id="visStatus" style="display:flex;align-items:center;gap:6px">
+                <span class="vis-dot" id="visDot" style="width:8px;height:8px;border-radius:50%;background:var(--red);display:inline-block;flex-shrink:0"></span>
+                <span id="visText">&mdash;</span>
+              </div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Next Pass</div>
+              <div class="stat-val" id="visNextPass">&mdash;</div>
+            </div>
+          </div>
+        </div>
+        <!-- Doppler Results -->
+        <div>
+          <div class="sec-title">Doppler Shift</div>
+          <div class="stats-grid-3">
+            <div class="stat"><div class="stat-label">Doppler</div><div class="stat-val" id="sDoppler">&mdash;</div></div>
+            <div class="stat"><div class="stat-label">Dopp Rate</div><div class="stat-val" id="sDoppRate">&mdash;</div></div>
+            <div class="stat"><div class="stat-label">Rx Freq</div><div class="stat-val" id="sRxFreq">&mdash;</div></div>
+          </div>
+        </div>
+      </div>
+      <!-- Polar Plot -->
+      <div class="sidebar-right-fixed">
+        <div class="sec-title" style="margin-top:0">Polar Plot (Sky View)</div>
+        <div style="position:relative;display:flex;justify-content:center;padding:4px 0">
+          <canvas id="polarPlot" width="260" height="260"></canvas>
+        </div>
+      </div>
+    </div>
+  </div><!-- /sidebar-right -->
+
+  <!-- BOTTOM BAR -->
+  <div class="bottom-bar">
+
+    <!-- Satellites -->
+    <div class="bottom-section" style="min-width:300px;max-width:420px;display:flex;flex-direction:column">
+      <div class="sec-title">Satellites</div>
+      <div style="display:flex;gap:8px;align-items:flex-start;flex:1;min-height:0">
+        <div style="display:flex;flex-direction:column;gap:4px;min-width:110px">
+          <button class="btn btn-primary" style="width:100%" onclick="openSatPopup()">Load Satellites</button>
+          <div class="status-msg" id="statusMsg" style="font-size:0.65rem"></div>
+        </div>
+        <div id="satCatalogList" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:2px;font-size:0.75rem;border:1px solid var(--border);border-radius:6px;padding:4px;min-height:0;max-height:90px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,0.25) transparent"></div>
+      </div>
+    </div>
+
+    <!-- Time Controller -->
+    <div class="bottom-section" style="min-width:200px;max-width:260px">
+      <div class="sec-title">Time Controller</div>
+      <div class="time-ctrl">
+        <div class="time-ctrl-mode">
+          <button class="btn btn-live active" id="btnLive" onclick="setLiveMode()">LIVE</button>
+          <button class="btn btn-sim" id="btnSim" onclick="setSimMode()">MANUAL</button>
+        </div>
+        <div class="time-ctrl-inputs">
+          <div class="field-row">
+            <label>Date</label>
+            <input type="date" id="simDate" onkeydown="if(event.key==='Enter')applyManualTime()">
+          </div>
+          <div class="field-row">
+            <label>UTC</label>
+            <input type="time" id="simTime" step="1" onkeydown="if(event.key==='Enter')applyManualTime()">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pass Prediction -->
+    <div id="passPredTrackSection" class="bottom-section" style="min-width:170px;max-width:210px">
+      <div class="sec-title">Pass Prediction</div>
+      <div class="field-row">
+        <label style="min-width:48px">Dir</label>
+        <select id="predDir">
+          <option value="forward">Forward</option>
+          <option value="backward">Backward</option>
+        </select>
+      </div>
+      <div class="field-row">
+        <label style="min-width:48px">Hours</label>
+        <input type="number" id="predHours" value="24" min="1" max="168" step="1">
+      </div>
+      <div class="field-row">
+        <label style="min-width:48px">Min El</label>
+        <input type="number" id="predMinEl" value="5" min="0" max="90" step="1">
+        <span class="stat-unit">&deg;</span>
+      </div>
+      <button class="btn btn-primary btn-small" style="width:100%;margin-top:1px" onclick="runPrediction()">Predict Passes</button>
+    </div>
+
+    <!-- Results -->
+    <div class="bottom-section" id="resultsSection" style="flex:1;min-width:0;display:flex;flex-direction:column">
+      <div class="sec-title" style="display:flex;justify-content:space-between;align-items:center">
+        <span>Pass Predictions</span>
+        <button id="resultsExportBtn" onclick="exportPasses()" title="Export as text" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:0.85rem;padding:0 2px;transition:color .15s" onmouseover="this.style.color='var(--text)'" onmouseout="this.style.color='var(--muted)'">&#128190;</button>
+      </div>
+      <div id="passResults" style="flex:1;min-height:0;overflow:hidden">
+        <div class="predict-status">Click "Predict Passes" to compute.</div>
+      </div>
+    </div>
+
+  </div><!-- /bottom-bar -->
+
+  <!-- Satellite Load Popup -->
+  <div id="satPopupOverlay" class="sat-popup-overlay" style="display:none" onclick="if(event.target===this)closeSatPopup()">
+    <div class="sat-popup">
+      <button class="sat-popup-close" onclick="closeSatPopup()">&times;</button>
+      <div class="sec-title">Load Satellites</div>
+      <div class="tle-drop" id="tleDrop" onclick="document.getElementById('tleFile').click()" style="margin-bottom:10px">
+        <input type="file" id="tleFile" accept=".txt,.tle">
+        <div>Load TLE file (.txt / .tle)</div>
+        <div style="font-size:0.65rem;margin-top:3px">or drag &amp; drop here</div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+        <label style="font-size:0.78rem;color:var(--muted);flex-shrink:0">NORAD:</label>
+        <input type="text" id="noradInput" value="67685" style="flex:1;background:#21262d;border:1px solid var(--border);border-radius:6px;color:var(--text);padding:5px 10px;font-size:0.85rem;font-family:monospace;outline:none">
+      </div>
+      <button class="btn btn-primary" id="fetchBtn" onclick="fetchTLE()" style="width:100%">Fetch TLE</button>
+      <div id="satPopupStatus" style="margin-top:8px;font-size:0.75rem;color:var(--muted)"></div>
+    </div>
+  </div>
+
+</div><!-- /main-container -->
+  </div><!-- /tabTrack -->
+
+  <!-- ═══ TAB: STATS ═══ -->
+  <div class="tab-content" id="tabStats">
+    <div class="stats-tab-container">
+      <div class="stats-kpi-row">
+        <div class="stats-kpi"><div class="kpi-label">Total Passes</div><div class="kpi-val" id="kpiTotalPasses">&mdash;</div></div>
+        <div class="stats-kpi"><div class="kpi-label">Avg Passes / Day</div><div class="kpi-val" id="kpiDailyPasses">&mdash;</div></div>
+        <div class="stats-kpi"><div class="kpi-label">Total Contact Time</div><div class="kpi-val" id="kpiContactTime">&mdash;</div></div>
+        <div class="stats-kpi"><div class="kpi-label">Data Transmitted</div><div class="kpi-val" id="kpiDataTx">&mdash;</div></div>
+      </div>
+      <div class="stats-chart-box" style="flex:1;min-height:0">
+        <div class="chart-title">Pass Elevation Timeline</div>
+        <canvas id="elevChart"></canvas>
+      </div>
+    </div>
+  </div><!-- /tabStats -->
+
+</div><!-- /outer tab wrapper -->
+
+<script>
+/* ══════════════════════════════════════════════════
+   Constants & State
+══════════════════════════════════════════════════ */
+const RE_KM  = 6371.0;
+const DEG    = 180 / Math.PI;
+const RAD    = Math.PI / 180;
+const C_KM_S = 299792.458;
+
+let _satrec    = null;
+let _satName   = '';
+let _satNorad  = 0;
+let _activeTLELine1 = '';
+let _activeTLELine2 = '';
+let _tleCatalog = [];
+
+// Multi-satellite support
+const SAT_COLORS = ['#eab308','#22c55e','#3b82f6','#ef4444','#a855f7','#f97316','#06b6d4','#ec4899'];
+let _addedSats = [];
+let _activeSatIndex = -1;
+
+// Balloon waypoints: [{time: Date, lat, lon, alt_m}] sorted by time
+let _balloonWaypoints = [];
+
+// Time controller state
+let _liveMode = true;
+let _simTime  = null;
+
+// Map layers
+let _map           = null;
+let _trackPast     = null;
+let _trackFuture   = null;
+let _trackPastEcl  = null;
+let _trackFutEcl   = null;
+let _footprint     = null;
+let _satMarker     = null;
+let _balloonMarker = null;
+let _balloonPathLine = null;
+let _losLine       = null;
+
+let _lastTrackTime = 0;
+const TRACK_REFRESH_MS = 10000;
+let _scrollStepSec = 10;
+let _currentMapStyle = 'satellite';
+let _baseTileLayer = null;
+let _labelTileLayer = null;
+let _dayTileLayer = null;
+let _isDayNightMode = false;
+let _initialFitDone = false;
+
+/* ══════════════════════════════════════════════════
+   Balloon Position Interpolation
+══════════════════════════════════════════════════ */
+function getBalloonPosition(date) {
+  const wp = _balloonWaypoints;
+  if (!wp || wp.length === 0) return null;
+  const t = date.getTime();
+
+  // Before first waypoint: use first position
+  if (t <= wp[0].time.getTime()) {
+    return { lat: wp[0].lat, lon: wp[0].lon, alt_m: wp[0].alt_m };
+  }
+  // After last waypoint: use last position
+  if (t >= wp[wp.length - 1].time.getTime()) {
+    const last = wp[wp.length - 1];
+    return { lat: last.lat, lon: last.lon, alt_m: last.alt_m };
+  }
+  // Find surrounding waypoints and interpolate linearly
+  for (let i = 0; i < wp.length - 1; i++) {
+    const t0 = wp[i].time.getTime();
+    const t1 = wp[i + 1].time.getTime();
+    if (t >= t0 && t <= t1) {
+      const frac = (t - t0) / (t1 - t0);
+      return {
+        lat:   wp[i].lat   + frac * (wp[i + 1].lat   - wp[i].lat),
+        lon:   wp[i].lon   + frac * (wp[i + 1].lon   - wp[i].lon),
+        alt_m: wp[i].alt_m + frac * (wp[i + 1].alt_m - wp[i].alt_m)
+      };
+    }
+  }
+  return null;
+}
+
+function parseBalloonWaypoints(text) {
+  const lines = text.split(/[;\r\n]+/).map(s => s.trim()).filter(s => s !== '');
+  const waypoints = [];
+  for (const line of lines) {
+    const parts = line.split(',').map(s => s.trim());
+    if (parts.length < 4) continue;
+    const timeStr = parts[0];
+    const lat = parseFloat(parts[1]);
+    const lon = parseFloat(parts[2]);
+    const alt = parseFloat(parts[3]);
+    if (isNaN(lat) || isNaN(lon) || isNaN(alt)) continue;
+    // Parse time: "YYYY-MM-DD HH:MM:SS" assumed UTC
+    const d = new Date(timeStr.replace(' ', 'T') + 'Z');
+    if (isNaN(d.getTime())) continue;
+    waypoints.push({ time: d, lat, lon, alt_m: alt });
+  }
+  waypoints.sort((a, b) => a.time - b.time);
+  return waypoints;
+}
+
+function generateRandomPath() {
+  const startLat = parseFloat(document.getElementById('genLat').value) || 42.0156;
+  const startLon = parseFloat(document.getElementById('genLon').value) || -71.4378;
+  const startAlt = parseFloat(document.getElementById('genAlt').value) || 30000;
+  const avgSpeedKmh = parseFloat(document.getElementById('genSpeed').value) || 30;
+  const days = parseInt(document.getElementById('genDays').value) || 3;
+
+  const now = getCurrentTime();
+  const waypoints = [];
+  let lat = startLat, lon = startLon, alt = startAlt;
+  const intervalHours = 6; // waypoint every 6 hours
+  const totalPoints = Math.ceil(days * 24 / intervalHours) + 1;
+  const distPerInterval = avgSpeedKmh * intervalHours; // km
+
+  // Seed with a pseudo-random walk
+  let heading = Math.random() * 360; // initial heading in degrees
+
+  for (let i = 0; i < totalPoints; i++) {
+    const t = new Date(now.getTime() + i * intervalHours * 3600 * 1000);
+    waypoints.push({ time: t, lat, lon, alt_m: alt });
+
+    // Random walk: adjust heading ± up to 45 degrees
+    heading += (Math.random() - 0.5) * 90;
+    // Move along heading by distPerInterval km on the sphere
+    const d = distPerInterval / RE_KM; // angular distance in radians
+    const latR = lat * RAD;
+    const lonR = lon * RAD;
+    const hR = heading * RAD;
+    const lat2 = Math.asin(Math.sin(latR) * Math.cos(d) + Math.cos(latR) * Math.sin(d) * Math.cos(hR));
+    const lon2 = lonR + Math.atan2(Math.sin(hR) * Math.sin(d) * Math.cos(latR),
+                                    Math.cos(d) - Math.sin(latR) * Math.sin(lat2));
+    lat = lat2 * DEG;
+    lon = ((lon2 * DEG + 540) % 360) - 180;
+    // Slight altitude variation (± 1000m)
+    alt = startAlt + (Math.random() - 0.5) * 2000;
+    alt = Math.max(10000, Math.min(40000, alt));
+  }
+
+  _balloonWaypoints = waypoints;
+  saveBalloonToStorage();
+  updateBalloonOverlay();
+  document.getElementById('wpStatus').innerHTML = '<span style="color:var(--green)">Generated ' + waypoints.length + ' waypoints over ' + days + ' day(s)</span>';
+  _lastTrackTime = 0;
+  tick();
+}
+
+function updateBalloonOverlay() {
+  const gs = document.getElementById('mapGs');
+  const bp = getBalloonPosition(getCurrentTime());
+  if (bp) {
+    gs.textContent = `Balloon: ${Math.abs(bp.lat).toFixed(4)}\u00B0 ${bp.lat>=0?'N':'S'}, ${Math.abs(bp.lon).toFixed(4)}\u00B0 ${bp.lon>=0?'E':'W'}, ${(bp.alt_m/1000).toFixed(1)} km`;
+  } else {
+    gs.textContent = 'Balloon: no waypoints loaded';
+  }
+}
+
+function saveBalloonToStorage() {
+  try {
+    const data = _balloonWaypoints.map(w => ({
+      t: w.time.toISOString(), lat: w.lat, lon: w.lon, alt_m: w.alt_m
+    }));
+    localStorage.setItem('coral_balloonWP', JSON.stringify(data));
+  } catch(e) {}
+}
+
+function restoreBalloonFromStorage() {
+  try {
+    const raw = localStorage.getItem('coral_balloonWP');
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    _balloonWaypoints = data.map(w => ({
+      time: new Date(w.t), lat: w.lat, lon: w.lon, alt_m: w.alt_m
+    }));
+  } catch(e) {}
+}
+
+/* ══════════════════════════════════════════════════
+   Graticule
+══════════════════════════════════════════════════ */
+let _graticuleLayer = null;
+
+function buildGraticule() {
+  if (_graticuleLayer) _map.removeLayer(_graticuleLayer);
+  _graticuleLayer = L.layerGroup();
+  const lineStyle = { color: 'rgba(255,255,255,0.25)', weight: 0.8, dashArray: '4,4', interactive: false };
+  for (let lat = -90; lat <= 90; lat += 30) {
+    L.polyline([[lat, -180], [lat, 180]], lineStyle).addTo(_graticuleLayer);
+    if (lat > -90 && lat < 90) {
+      L.marker([lat, -176], {
+        icon: L.divIcon({ className: 'graticule-label', html: lat + '\u00B0', iconSize: [30, 12], iconAnchor: [0, 6] }),
+        interactive: false
+      }).addTo(_graticuleLayer);
+    }
+  }
+  for (let lon = -180; lon <= 180; lon += 30) {
+    L.polyline([[-90, lon], [90, lon]], lineStyle).addTo(_graticuleLayer);
+    if (lon > -180 && lon < 180) {
+      L.marker([-85, lon], {
+        icon: L.divIcon({ className: 'graticule-label', html: lon + '\u00B0', iconSize: [36, 12], iconAnchor: [18, 0] }),
+        interactive: false
+      }).addTo(_graticuleLayer);
+    }
+  }
+  _graticuleLayer.addTo(_map);
+}
+
+/* ══════════════════════════════════════════════════
+   UTC Clock
+══════════════════════════════════════════════════ */
+function fmtUTC(d) {
+  const iso = d.toISOString();
+  const dd  = iso.slice(8,10), mm = iso.slice(5,7), yyyy = iso.slice(0,4);
+  const hms = iso.slice(11,19);
+  return `${dd}-${mm}-${yyyy}  ${hms} UTC`;
+}
+
+function updateClock() {
+  const el = document.getElementById('utcClock');
+  if (_liveMode) {
+    el.textContent = fmtUTC(new Date());
+    el.style.color = 'var(--green)';
+    el.style.textShadow = '0 0 10px rgba(34,197,94,0.3)';
+  } else if (_simTime) {
+    el.textContent = fmtUTC(_simTime);
+    el.style.color = 'var(--yellow)';
+    el.style.textShadow = '0 0 10px rgba(234,179,8,0.3)';
+  }
+}
+setInterval(updateClock, 200);
+updateClock();
+
+/* ══════════════════════════════════════════════════
+   TLE Parsing & Loading
+══════════════════════════════════════════════════ */
+function tleEpochDate(line1) {
+  const yr2 = parseInt(line1.slice(18, 20), 10);
+  const dayFrac = parseFloat(line1.slice(20, 32));
+  const year = yr2 < 57 ? 2000 + yr2 : 1900 + yr2;
+  const jan1 = new Date(Date.UTC(year, 0, 1));
+  return new Date(jan1.getTime() + (dayFrac - 1) * 86400000);
+}
+
+function parseTLEText(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trimEnd()).filter(l => l.trim() !== '');
+  const catalog = [];
+  let i = 0;
+  while (i < lines.length) {
+    const l0 = lines[i], l1 = lines[i+1], l2 = lines[i+2];
+    if (!l1 || !l2) break;
+    if (l1.startsWith('1 ') && l2.startsWith('2 ')) {
+      let satName = l0.trim();
+      if (satName === 'GXIBA-1') satName = 'CORAL';
+      catalog.push({
+        name:  satName,
+        line1: l1.trim(),
+        line2: l2.trim(),
+        norad: parseInt(l1.slice(2,7).trim(), 10)
+      });
+      i += 3;
+    } else { i++; }
+  }
+  return catalog;
+}
+
+function activateSatellite(entry) {
+  try {
+    _satrec  = satellite.twoline2satrec(entry.line1, entry.line2);
+    _satName = entry.name;
+    _satNorad = entry.norad;
+    _activeTLELine1 = entry.line1;
+    _activeTLELine2 = entry.line2;
+    const ep = tleEpochDate(entry.line1);
+    const epStr = ep.toISOString().slice(0,10) + ' ' + ep.toISOString().slice(11,19) + ' UTC';
+    document.getElementById('statusMsg').innerHTML = '<span style="color:var(--green);font-weight:700">' + entry.name + '</span><br><span style="color:var(--muted);font-size:0.7rem">TLE: ' + epStr + '</span>';
+    document.getElementById('statusMsg').style.color = 'var(--green)';
+    _lastTrackTime = 0;
+    _polarPassArc = null; _polarPassCheckTime = 0;
+    tick();
+  } catch(e) {
+    setStatus('SGP4 init error: ' + e.message, true);
+  }
+}
+
+function setStatus(msg, isError) {
+  const el = document.getElementById('statusMsg');
+  el.textContent = msg;
+  el.style.color = isError ? 'var(--red)' : 'var(--muted)';
+}
+
+function mergeCatalog(newEntries) {
+  const existingNorads = new Set(_tleCatalog.map(s => s.norad));
+  let added = 0;
+  newEntries.forEach(entry => {
+    if (!existingNorads.has(entry.norad)) {
+      _tleCatalog.push(entry);
+      existingNorads.add(entry.norad);
+      added++;
+    } else {
+      const idx = _tleCatalog.findIndex(s => s.norad === entry.norad);
+      if (idx >= 0) _tleCatalog[idx] = entry;
+    }
+  });
+  return added;
+}
+
+async function fetchTLE() {
+  const norad = document.getElementById('noradInput').value.trim();
+  if (!norad) return;
+  const btn = document.getElementById('fetchBtn');
+  btn.disabled = true;
+  btn.textContent = '...';
+  setStatus('Fetching TLE for NORAD ' + norad + '...', false);
+  try {
+    const url = 'https://celestrak.org/NORAD/elements/gp.php?CATNR=' + norad + '&FORMAT=3le';
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text();
+    if (text.trim().startsWith('No GP')) throw new Error('Satellite not found on CelesTrak');
+    const catalog = parseTLEText(text);
+    if (!catalog.length) throw new Error('No valid TLE in response');
+    mergeCatalog(catalog);
+    const entry = catalog[0];
+    const alreadyAdded = _addedSats.some(s => s.entry.norad === entry.norad);
+    if (!alreadyAdded) {
+      addSatellite(entry);
+    } else {
+      const idx = _addedSats.findIndex(s => s.entry.norad === entry.norad);
+      if (idx >= 0) {
+        _addedSats[idx].satrec = satellite.twoline2satrec(entry.line1, entry.line2);
+        _addedSats[idx].entry = entry;
+        setActiveSat(idx);
+      }
+    }
+    renderCatalogList();
+    saveTLECache();
+    closeSatPopup();
+  } catch(e) {
+    setStatus('Fetch failed: ' + e.message + '. Load a TLE file instead.', true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Fetch TLE';
+  }
+}
+
+// ── Multi-satellite support ──
+
+function clearAllSats() {
+  _addedSats.forEach(s => {
+    if (s.marker) s.marker.remove();
+    if (s.hitbox) s.hitbox.remove();
+    if (s.trackLine) s.trackLine.remove();
+  });
+  _addedSats = [];
+  _activeSatIndex = -1;
+  _satrec = null; _satName = ''; _satNorad = 0;
+  renderCatalogList();
+}
+
+function addSatellite(entry) {
+  try {
+    const satrec = satellite.twoline2satrec(entry.line1, entry.line2);
+    const usedColors = new Set(_addedSats.map(s => s.color));
+    let color = SAT_COLORS.find(c => !usedColors.has(c)) || SAT_COLORS[_addedSats.length % SAT_COLORS.length];
+    const satObj = { entry, satrec, color, marker: null, trackLine: null };
+    _addedSats.push(satObj);
+    _activeSatIndex = _addedSats.length - 1;
+    activateSatellite(entry);
+    renderCatalogList();
+    saveTLECache();
+  } catch(e) {
+    setStatus('SGP4 init error: ' + e.message, true);
+  }
+}
+
+function removeSatellite(index) {
+  const s = _addedSats[index];
+  if (s.marker) s.marker.remove();
+  if (s.hitbox) s.hitbox.remove();
+  if (s.trackLine) s.trackLine.remove();
+  _addedSats.splice(index, 1);
+  if (_addedSats.length === 0) {
+    _activeSatIndex = -1;
+    _satrec = null; _satName = ''; _satNorad = 0;
+    if (_trackPast) { _trackPast.remove(); _trackPast = null; }
+    if (_trackFuture) { _trackFuture.remove(); _trackFuture = null; }
+    if (_trackPastEcl) { _trackPastEcl.remove(); _trackPastEcl = null; }
+    if (_trackFutEcl) { _trackFutEcl.remove(); _trackFutEcl = null; }
+    if (_footprint) { _footprint.remove(); _footprint = null; }
+    if (_satMarker) { _satMarker.remove(); _satMarker = null; }
+    if (_losLine) { _losLine.remove(); _losLine = null; }
+    setStatus('Load satellites to begin tracking.', false);
+  } else {
+    if (_activeSatIndex >= _addedSats.length) _activeSatIndex = _addedSats.length - 1;
+    if (_activeSatIndex === index || _activeSatIndex > index) {
+      _activeSatIndex = Math.min(_activeSatIndex, _addedSats.length - 1);
+    }
+    activateSatellite(_addedSats[_activeSatIndex].entry);
+  }
+  renderCatalogList();
+  saveTLECache();
+}
+
+function setActiveSat(index) {
+  if (index < 0 || index >= _addedSats.length) return;
+  _activeSatIndex = index;
+  activateSatellite(_addedSats[index].entry);
+  renderCatalogList();
+  saveTLECache();
+}
+
+function initSatSelection() { clearAllSats(); }
+
+function renderCatalogList() {
+  const container = document.getElementById('satCatalogList');
+  if (!container) return;
+  const addedNorads = new Set(_addedSats.map(s => s.entry.norad));
+  let html = '';
+  _tleCatalog.forEach((entry, i) => {
+    const isAdded = addedNorads.has(entry.norad);
+    const satIdx = _addedSats.findIndex(s => s.entry.norad === entry.norad);
+    const isActive = satIdx === _activeSatIndex;
+    const color = isAdded ? _addedSats[satIdx].color : '#555';
+    html += `<div class="sat-toggle-item" style="${isActive ? 'background:rgba(255,255,255,0.08)' : ''}">`;
+    html += `<input type="checkbox" ${isAdded ? 'checked' : ''} onchange="toggleCatalogSat(${entry.norad}, this.checked)">`;
+    if (isAdded) {
+      html += `<input type="color" value="${color}" class="sat-color-pick" title="Change color" onchange="changeSatColor(${entry.norad}, this.value)" onclick="event.stopPropagation()">`;
+    } else {
+      html += `<span class="sat-toggle-dot" style="background:${color}"></span>`;
+    }
+    html += `<span class="sat-toggle-name" onclick="if(${isAdded})setActiveSat(${satIdx})" style="${isAdded ? 'cursor:pointer' : ''}">${entry.name}</span>`;
+    html += `<span class="sat-toggle-norad">${entry.norad}</span>`;
+    html += `</div>`;
+  });
+  container.innerHTML = html;
+}
+
+function changeSatColor(norad, newColor) {
+  const idx = _addedSats.findIndex(s => s.entry.norad === norad);
+  if (idx < 0) return;
+  _addedSats[idx].color = newColor;
+  _lastTrackTime = 0;
+  renderCatalogList();
+  saveTLECache();
+  tick();
+}
+
+function toggleCatalogSat(norad, enabled) {
+  if (enabled) {
+    const entry = _tleCatalog.find(s => s.norad === norad);
+    if (entry && !_addedSats.some(s => s.entry.norad === norad)) addSatellite(entry);
+  } else {
+    const idx = _addedSats.findIndex(s => s.entry.norad === norad);
+    if (idx >= 0) removeSatellite(idx);
+  }
+}
+
+// ── LocalStorage ──
+function saveTLECache() {
+  try {
+    const data = {
+      catalog: _tleCatalog,
+      addedNorads: _addedSats.map(s => s.entry.norad),
+      addedColors: _addedSats.map(s => s.color),
+      activeNorad: (_activeSatIndex >= 0 && _addedSats[_activeSatIndex]) ? _addedSats[_activeSatIndex].entry.norad : null
+    };
+    localStorage.setItem('coral_tleCache', JSON.stringify(data));
+  } catch(e) {}
+}
+
+function restoreTLECache() {
+  try {
+    const raw = localStorage.getItem('coral_tleCache');
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    if (!data.catalog || !data.catalog.length) return false;
+    if (!data.catalog.every(s => s.name && s.line1 && s.line2 && s.norad)) return false;
+    _tleCatalog = data.catalog;
+    initSatSelection();
+    const norads = data.addedNorads || [data.catalog[0].norad];
+    const savedColors = data.addedColors || [];
+    norads.forEach((norad, i) => {
+      const entry = _tleCatalog.find(s => s.norad === norad);
+      if (entry) {
+        addSatellite(entry);
+        if (savedColors[i] && _addedSats.length > 0) _addedSats[_addedSats.length - 1].color = savedColors[i];
+      }
+    });
+    renderCatalogList();
+    if (data.activeNorad) {
+      const idx = _addedSats.findIndex(s => s.entry.norad === data.activeNorad);
+      if (idx >= 0) setActiveSat(idx);
+    }
+    return true;
+  } catch(e) { return false; }
+}
+
+function saveSettings() {
+  try {
+    const data = {
+      carrierFreq: document.getElementById('carrierFreq').value,
+      trackOrbits: document.getElementById('trackOrbits').value,
+      scrollStepSec: _scrollStepSec,
+      mapStyle: _currentMapStyle
+    };
+    localStorage.setItem('coral_settings', JSON.stringify(data));
+  } catch(e) {}
+}
+
+function restoreSettings() {
+  try {
+    const raw = localStorage.getItem('coral_settings');
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    if (d.carrierFreq != null) document.getElementById('carrierFreq').value = d.carrierFreq;
+    if (d.trackOrbits != null) {
+      document.getElementById('trackOrbits').value = d.trackOrbits;
+      document.getElementById('trackOrbitsVal').textContent = d.trackOrbits;
+    }
+    if (d.scrollStepSec != null) _scrollStepSec = d.scrollStepSec;
+    if (d.mapStyle && MAP_STYLES[d.mapStyle]) _currentMapStyle = d.mapStyle;
+    else if (d.mapStyle) _currentMapStyle = 'satellite';
+  } catch(e) { console.error('restoreSettings error:', e); }
+}
+
+// File load
+function loadTLEFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const catalog = parseTLEText(e.target.result);
+    if (!catalog.length) { setStatus('No valid TLE found in file.', true); return; }
+    const newCount = mergeCatalog(catalog);
+    const entry = catalog[0];
+    const alreadyAdded = _addedSats.some(s => s.entry.norad === entry.norad);
+    if (!alreadyAdded) {
+      addSatellite(entry);
+    } else {
+      renderCatalogList();
+    }
+    setStatus('Loaded ' + catalog.length + ' satellite(s) from file' + (newCount > 0 ? ' (' + newCount + ' new)' : '') + '.', false);
+    saveTLECache();
+    closeSatPopup();
+  };
+  reader.readAsText(file);
+}
+document.getElementById('tleFile').addEventListener('change', e => {
+  if (e.target.files[0]) loadTLEFile(e.target.files[0]);
+});
+const dropEl = document.getElementById('tleDrop');
+dropEl.addEventListener('dragover', e => { e.preventDefault(); dropEl.classList.add('drag-over'); });
+dropEl.addEventListener('dragleave', () => dropEl.classList.remove('drag-over'));
+dropEl.addEventListener('drop', e => { e.preventDefault(); dropEl.classList.remove('drag-over'); if(e.dataTransfer.files[0]) loadTLEFile(e.dataTransfer.files[0]); });
+
+// Waypoint file load
+document.getElementById('wpFile').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const wp = parseBalloonWaypoints(ev.target.result);
+    if (!wp.length) {
+      document.getElementById('wpStatus').innerHTML = '<span style="color:var(--red)">No valid waypoints found.</span>';
+      return;
+    }
+    _balloonWaypoints = wp;
+    saveBalloonToStorage();
+    updateBalloonOverlay();
+    document.getElementById('wpStatus').innerHTML = '<span style="color:var(--green)">Loaded ' + wp.length + ' waypoints</span>';
+    _lastTrackTime = 0;
+    tick();
+  };
+  reader.readAsText(file);
+});
+
+// Track orbits slider
+document.getElementById('trackOrbits').addEventListener('input', function() {
+  document.getElementById('trackOrbitsVal').textContent = this.value;
+  _lastTrackTime = 0;
+  tick();
+});
+
+document.getElementById('carrierFreq').addEventListener('change', () => tick());
+
+/* ══════════════════════════════════════════════════
+   SGP4 Propagation Helpers
+══════════════════════════════════════════════════ */
+function propagateSatAt(satrec, date) {
+  if (!satrec) return null;
+  const pv = satellite.propagate(satrec, date);
+  if (!pv.position || !pv.velocity) return null;
+  const gmst = satellite.gstime(date);
+  const gd   = satellite.eciToGeodetic(pv.position, gmst);
+  return {
+    eci: pv.position,
+    vel: pv.velocity,
+    lat: gd.latitude  * DEG,
+    lon: gd.longitude * DEG,
+    alt: gd.height,
+    gmst: gmst
+  };
+}
+
+function propagateAt(date) {
+  return propagateSatAt(_satrec, date);
+}
+
+// Look angles FROM the balloon TO the satellite
+function lookAngles(satEci, gmst, date) {
+  const bp = getBalloonPosition(date || getCurrentTime());
+  if (!bp) return { az: 0, el: -90, range: 0 };
+  const observerGd = {
+    latitude:  bp.lat * RAD,
+    longitude: bp.lon * RAD,
+    height:    bp.alt_m / 1000  // km
+  };
+  const ecf = satellite.eciToEcf(satEci, gmst);
+  const la  = satellite.ecfToLookAngles(observerGd, ecf);
+  return {
+    az:    la.azimuth   * DEG,
+    el:    la.elevation  * DEG,
+    range: la.rangeSat
+  };
+}
+
+function computeRangeRate(date) {
+  if (!_satrec) return 0;
+  const dt = 500;
+  const d1 = new Date(date.getTime() - dt);
+  const d2 = new Date(date.getTime() + dt);
+  const p1 = propagateAt(d1);
+  const p2 = propagateAt(d2);
+  if (!p1 || !p2) return 0;
+  const la1 = lookAngles(p1.eci, p1.gmst, d1);
+  const la2 = lookAngles(p2.eci, p2.gmst, d2);
+  return (la2.range - la1.range) / (2 * dt / 1000);
+}
+
+function orbitalPeriod() {
+  if (!_satrec) return 0;
+  const n = _satrec.no * 1440 / (2 * Math.PI);
+  if (n <= 0) return 0;
+  return 86400 / n;
+}
+
+/* ══════════════════════════════════════════════════
+   Sun Position & Terminator
+══════════════════════════════════════════════════ */
+function computeSubsolarPoint(date) {
+  const JD = date.getTime() / 86400000 + 2440587.5;
+  const n  = JD - 2451545.0;
+  const T  = n / 36525;
+  let L = (280.460 + 0.9856474 * n) % 360;
+  if (L < 0) L += 360;
+  let g = (357.528 + 0.9856003 * n) % 360;
+  if (g < 0) g += 360;
+  g *= RAD;
+  const lambda = (L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * RAD;
+  const epsilon = (23.439 - 0.0000004 * n) * RAD;
+  const decl = Math.asin(Math.sin(epsilon) * Math.sin(lambda));
+  const ra = Math.atan2(Math.cos(epsilon) * Math.sin(lambda), Math.cos(lambda));
+  let gmst = 280.46061837 + 360.98564736629 * n + 0.000387933 * T * T;
+  gmst = ((gmst % 360) + 360) % 360;
+  let subLon = ra * DEG - gmst;
+  subLon = ((subLon % 360) + 540) % 360 - 180;
+  return { lat: decl * DEG, lon: subLon };
+}
+
+function isInEclipse(eciPos, date) {
+  const sub = computeSubsolarPoint(date);
+  const gmst = satellite.gstime(date);
+  const sunLatR = sub.lat * RAD;
+  const sunLonR = sub.lon * RAD;
+  const sunRA = sunLonR + gmst;
+  const sx = Math.cos(sunLatR) * Math.cos(sunRA);
+  const sy = Math.cos(sunLatR) * Math.sin(sunRA);
+  const sz = Math.sin(sunLatR);
+  const px = eciPos.x, py = eciPos.y, pz = eciPos.z;
+  const dot = px * sx + py * sy + pz * sz;
+  if (dot > 0) return false;
+  const crossX = py * sz - pz * sy;
+  const crossY = pz * sx - px * sz;
+  const crossZ = px * sy - py * sx;
+  const perpDist = Math.sqrt(crossX * crossX + crossY * crossY + crossZ * crossZ);
+  return perpDist < RE_KM;
+}
+
+let _terminatorLayer = null;
+
+function updateTerminator(date) {
+  if (!_map) return;
+  if (_terminatorLayer) _terminatorLayer.remove();
+  const sub  = computeSubsolarPoint(date);
+  let decl = sub.lat * RAD;
+  if (Math.abs(decl) < 0.001) decl = (decl >= 0 ? 0.001 : -0.001);
+  const termPts = [];
+  for (let lon = -180; lon <= 180; lon += 2) {
+    const ha  = (lon - sub.lon) * RAD;
+    const lat = Math.atan(-Math.cos(ha) / Math.tan(decl)) * DEG;
+    termPts.push([lat, lon]);
+  }
+  const nightPts = termPts.slice();
+  if (decl > 0) { nightPts.push([-90, 180]); nightPts.push([-90, -180]); }
+  else { nightPts.push([90, 180]); nightPts.push([90, -180]); }
+  if (_isDayNightMode) {
+    _terminatorLayer = L.polyline(termPts, { color: 'rgba(200,200,255,0.5)', weight: 1.2, dashArray: '4,4', interactive: false }).addTo(_map);
+  } else {
+    _terminatorLayer = L.polygon(nightPts, { color: 'rgba(0,0,30,0.45)', weight: 1.2, dashArray: '4,4', fillColor: '#000014', fillOpacity: 0.38, interactive: false }).addTo(_map);
+  }
+  updateDayNightClip(date);
+}
+
+function addGraticule() {
+  if (!_map) return;
+  const style = { color: 'rgba(255,255,255,0.30)', weight: 0.7, interactive: false, dashArray: '6,10' };
+  const eq    = { color: 'rgba(255,255,255,0.50)', weight: 1.2, interactive: false };
+  for (let lat = -90; lat <= 90; lat += 30) {
+    L.polyline([[lat, -180], [lat, 180]], lat === 0 ? eq : style).addTo(_map);
+  }
+  for (let lon = -180; lon <= 180; lon += 30) {
+    L.polyline([[-90, lon], [90, lon]], lon === 0 ? eq : style).addTo(_map);
+  }
+}
+
+/* ══════════════════════════════════════════════════
+   Ground Track
+══════════════════════════════════════════════════ */
+function computeGroundTrack(centerDate) {
+  if (!_satrec) return { past: [], future: [] };
+  const T     = orbitalPeriod();
+  const nOrb  = parseFloat(document.getElementById('trackOrbits').value) || 3;
+  const halfT = T * nOrb / 2;
+  const step  = Math.max(15, T / 200);
+  const past = [], future = [];
+  const t0 = centerDate.getTime();
+  for (let dt = -halfT; dt <= halfT; dt += step) {
+    const d = new Date(t0 + dt * 1000);
+    const p = propagateAt(d);
+    if (!p) continue;
+    const eclipsed = isInEclipse(p.eci, d);
+    const pt = { lat: p.lat, lon: p.lon, eclipsed };
+    if (dt <= 0) past.push(pt);
+    if (dt >= 0) future.push(pt);
+  }
+  return { past, future };
+}
+
+function splitAtAM(pts) {
+  const segs = [];
+  let cur = [];
+  let prevLon = null;
+  for (const pt of pts) {
+    if (prevLon !== null && Math.abs(pt.lon - prevLon) > 270) {
+      if (cur.length) segs.push(cur);
+      cur = [];
+    }
+    cur.push([pt.lat, pt.lon]);
+    prevLon = pt.lon;
+  }
+  if (cur.length) segs.push(cur);
+  return segs;
+}
+
+function splitTrackByEclipse(pts) {
+  const sunlit = [], eclipsed = [];
+  let curSun = [], curEcl = [];
+  let prevLon = null;
+  for (const pt of pts) {
+    const amBreak = prevLon !== null && Math.abs(pt.lon - prevLon) > 270;
+    if (pt.eclipsed) {
+      if (amBreak && curEcl.length) { eclipsed.push(curEcl); curEcl = []; }
+      if (curSun.length) { sunlit.push(curSun); curSun = []; }
+      curEcl.push([pt.lat, pt.lon]);
+    } else {
+      if (amBreak && curSun.length) { sunlit.push(curSun); curSun = []; }
+      if (curEcl.length) { eclipsed.push(curEcl); curEcl = []; }
+      curSun.push([pt.lat, pt.lon]);
+    }
+    prevLon = pt.lon;
+  }
+  if (curSun.length) sunlit.push(curSun);
+  if (curEcl.length) eclipsed.push(curEcl);
+  return { sunlit, eclipsed };
+}
+
+/* ══════════════════════════════════════════════════
+   Leaflet Map
+══════════════════════════════════════════════════ */
+const MAP_STYLES = {
+  satellite: { wmsUrl: 'https://tiles.maps.eox.at/wms', wmsLayers: 's2cloudless-2024', wmsFormat: 'image/jpeg', labelWmsUrl: null },
+  dark: { wmsUrl: 'https://tiles.maps.eox.at/wms', wmsLayers: 'blackmarble', wmsFormat: 'image/png', labelWmsUrl: null },
+  topo: { wmsUrl: 'https://wms.gebco.net/mapserv', wmsLayers: 'GEBCO_LATEST', wmsFormat: 'image/png', labelWmsUrl: null },
+  light: { wmsUrl: 'https://tiles.maps.eox.at/wms', wmsLayers: 'osm', wmsFormat: 'image/png', labelWmsUrl: null },
+  darkgray: { wmsUrl: 'https://geoservice.dlr.de/eoc/basemap/wms', wmsLayers: 'GRAY_HR_SR_OB', wmsFormat: 'image/png', labelWmsUrl: null, cssFilter: 'brightness(0.4) contrast(1.3)' },
+  lightgray: { wmsUrl: 'https://ows.terrestris.de/osm-gray/service', wmsLayers: 'OSM-WMS', wmsFormat: 'image/png', labelWmsUrl: null },
+  daynight: { wmsUrl: 'https://tiles.maps.eox.at/wms', wmsLayers: 'blackmarble', wmsFormat: 'image/png', labelWmsUrl: null, dayNight: true, dayWmsUrl: 'https://tiles.maps.eox.at/wms', dayWmsLayers: 's2cloudless-2024', dayWmsFormat: 'image/jpeg' },
+};
+
+function applyMapStyle(style) {
+  if (_baseTileLayer) { _map.removeLayer(_baseTileLayer); _baseTileLayer = null; }
+  if (_labelTileLayer) { _map.removeLayer(_labelTileLayer); _labelTileLayer = null; }
+  if (_dayTileLayer) { _map.removeLayer(_dayTileLayer); _dayTileLayer = null; }
+  _isDayNightMode = false;
+  const dayPane = _map.getPane('dayPane');
+  if (dayPane) { dayPane.style.clipPath = 'none'; dayPane.style.filter = 'none'; }
+  const s = MAP_STYLES[style] || MAP_STYLES.satellite;
+  _baseTileLayer = L.tileLayer.wms(s.wmsUrl, {
+    layers: s.wmsLayers, format: s.wmsFormat || 'image/jpeg', transparent: false, version: '1.1.1', maxZoom: 8, noWrap: true
+  }).addTo(_map);
+  _baseTileLayer.setZIndex(0);
+  const tilePane = _map.getPane('tilePane');
+  if (tilePane) tilePane.style.filter = s.cssFilter || 'none';
+  if (s.dayNight) {
+    _isDayNightMode = true;
+    if (!_map.getPane('dayPane')) { _map.createPane('dayPane'); _map.getPane('dayPane').style.zIndex = 250; }
+    _dayTileLayer = L.tileLayer.wms(s.dayWmsUrl, {
+      layers: s.dayWmsLayers, format: s.dayWmsFormat || 'image/jpeg', transparent: false, version: '1.1.1', maxZoom: 8, noWrap: true, pane: 'dayPane'
+    }).addTo(_map);
+    _map.getPane('dayPane').style.filter = 'saturate(0.4) brightness(0.92)';
+    updateDayNightClip(getCurrentTime());
+  }
+  _currentMapStyle = style;
+}
+
+function updateDayNightClip(date) {
+  if (!_isDayNightMode || !_map) return;
+  const dayPane = _map.getPane('dayPane');
+  if (!dayPane) return;
+  const sub = computeSubsolarPoint(date);
+  let decl = sub.lat * RAD;
+  if (Math.abs(decl) < 0.001) decl = (decl >= 0 ? 0.001 : -0.001);
+  const dayPoleLat = decl > 0 ? 90 : -90;
+  const dayPts = [];
+  for (let lon = -180; lon <= 180; lon += 2) {
+    const ha = (lon - sub.lon) * RAD;
+    let lat = Math.atan(-Math.cos(ha) / Math.tan(decl)) * DEG;
+    lat = Math.max(-85, Math.min(85, lat));
+    dayPts.push([lat, lon]);
+  }
+  dayPts.push([dayPoleLat, 180]);
+  dayPts.push([dayPoleLat, -180]);
+  const origin = _map.getPixelOrigin();
+  const polyStr = dayPts.map(p => {
+    const lp = _map.project([p[0], p[1]], _map.getZoom());
+    const x = lp.x - origin.x;
+    const y = lp.y - origin.y;
+    return `${x}px ${y}px`;
+  }).join(', ');
+  dayPane.style.clipPath = `polygon(${polyStr})`;
+}
+
+function initMap() {
+  const southWest = L.latLng(-90, -180);
+  const northEast = L.latLng(90, 180);
+  const worldBounds = L.latLngBounds(southWest, northEast);
+  _map = L.map('map', {
+    crs: L.CRS.EPSG4326, center: [0, 0], zoom: 1, minZoom: 0, maxZoom: 8,
+    zoomSnap: 0, zoomDelta: 0.5, zoomControl: true, scrollWheelZoom: false,
+    attributionControl: false, worldCopyJump: false,
+    maxBounds: [[-95, -190], [95, 190]], maxBoundsViscosity: 1.0
+  });
+  _map.on('zoomend resize', function() {
+    if (_isDayNightMode) updateDayNightClip(getCurrentTime());
+  });
+  _map.getContainer().addEventListener('wheel', function(e) {
+    if (e.ctrlKey) {
+      e.preventDefault();
+      const delta = e.deltaY > 0 ? -0.5 : 0.5;
+      _map.setZoom(_map.getZoom() + delta);
+      return;
+    }
+    e.preventDefault();
+    if (!_satrec) return;
+    const step = e.shiftKey ? _scrollStepSec * 6 : _scrollStepSec;
+    const dir = e.deltaY > 0 ? -step : step;
+    stepTime(dir);
+  }, { passive: false });
+  applyMapStyle(_currentMapStyle);
+  buildGraticule();
+  function fitWorld() {
+    _map.invalidateSize();
+    const size = _map.getSize();
+    if (size.x === 0 || size.y === 0) return;
+    const zCover = _map.getBoundsZoom(worldBounds, true);
+    _map.setMinZoom(0);
+    _map.setView([0, 0], zCover, { animate: false });
+  }
+  requestAnimationFrame(() => requestAnimationFrame(fitWorld));
+  _map.on('resize', () => {
+    _map.invalidateSize();
+    const size = _map.getSize();
+    if (size.x === 0 || size.y === 0) return;
+    const zCover = _map.getBoundsZoom(worldBounds, true);
+    _map.setView([0, 0], zCover, { animate: false });
+  });
+  document.getElementById('btnResetView').addEventListener('click', () => {
+    _map.invalidateSize();
+    _map.fitBounds(worldBounds, { animate: true, padding: [5, 5] });
+  });
+  addGraticule();
+}
+
+function updateBalloonMarker(date) {
+  if (!_map) return;
+  if (_balloonMarker) _balloonMarker.remove();
+  if (_balloonPathLine) _balloonPathLine.remove();
+  _balloonMarker = null;
+  _balloonPathLine = null;
+
+  const bp = getBalloonPosition(date);
+  if (!bp) return;
+
+  // Draw balloon path line
+  if (_balloonWaypoints.length > 1) {
+    const pathPts = _balloonWaypoints.map(w => [w.lat, w.lon]);
+    const segs = splitAtAM(pathPts.map(p => ({ lat: p[0], lon: p[1] })));
+    _balloonPathLine = L.polyline(segs, {
+      color: '#06b6d4', weight: 2, opacity: 0.5, dashArray: '6,4', interactive: false
+    }).addTo(_map);
+  }
+
+  // Balloon marker
+  _balloonMarker = L.marker([bp.lat, bp.lon], {
+    icon: L.divIcon({
+      className: '',
+      html: `<svg width="20" height="20" viewBox="0 0 20 20">
+        <circle cx="10" cy="8" r="6" fill="none" stroke="#06b6d4" stroke-width="2"/>
+        <line x1="10" y1="14" x2="10" y2="19" stroke="#06b6d4" stroke-width="1.5"/>
+        <line x1="7" y1="19" x2="13" y2="19" stroke="#06b6d4" stroke-width="1.5"/>
+      </svg>`,
+      iconSize: [20, 20],
+      iconAnchor: [10, 10]
+    }),
+    interactive: false
+  }).bindTooltip('Balloon', {
+    permanent: true, direction: 'right', offset: [8, -4],
+    className: 'sat-lbl'
+  }).addTo(_map);
+}
+
+function updateMapLayers(satData, track) {
+  if (!_map || !satData) return;
+  if (_trackPast)    _trackPast.remove();
+  if (_trackFuture)  _trackFuture.remove();
+  if (_trackPastEcl) _trackPastEcl.remove();
+  if (_trackFutEcl)  _trackFutEcl.remove();
+  if (_footprint)    _footprint.remove();
+  if (_satMarker)    _satMarker.remove();
+  if (_losLine)      _losLine.remove();
+
+  const now = getCurrentTime();
+
+  // Background (non-active) satellites
+  _addedSats.forEach((s, i) => {
+    if (s.marker) s.marker.remove();
+    if (s.hitbox) s.hitbox.remove();
+    if (s.trackLine) s.trackLine.remove();
+    s.marker = null; s.hitbox = null; s.trackLine = null;
+    if (i === _activeSatIndex) return;
+    const pv = satellite.propagate(s.satrec, now);
+    if (!pv.position) return;
+    const gmst = satellite.gstime(now);
+    const gd = satellite.eciToGeodetic(pv.position, gmst);
+    const lat = gd.latitude * DEG, lon = gd.longitude * DEG;
+    s.marker = L.circleMarker([lat, lon], {
+      radius: 5, color: '#fff', weight: 1.5, fillColor: s.color, fillOpacity: 0.9, interactive: true, bubblingMouseEvents: false
+    }).bindTooltip(s.entry.name, { permanent: true, direction: 'right', offset: [8, 0], className: 'sat-lbl' }).addTo(_map);
+    s.hitbox = L.circleMarker([lat, lon], { radius: 18, opacity: 0, fillOpacity: 0, interactive: true, bubblingMouseEvents: false }).addTo(_map);
+    s.hitbox.on('click', (function(idx) { return function() { setActiveSat(idx); }; })(i));
+    const T = 2 * Math.PI / (s.satrec.no) * 60;
+    const halfT = T * 1.5;
+    const step = Math.max(20, T / 150);
+    const pts = [];
+    const t0 = now.getTime();
+    for (let dt = 0; dt <= halfT; dt += step) {
+      const d = new Date(t0 + dt * 1000);
+      const pv2 = satellite.propagate(s.satrec, d);
+      if (!pv2.position) continue;
+      const gmst2 = satellite.gstime(d);
+      const gd2 = satellite.eciToGeodetic(pv2.position, gmst2);
+      pts.push({ lat: gd2.latitude * DEG, lon: gd2.longitude * DEG });
+    }
+    const segs = splitAtAM(pts);
+    s.trackLine = L.polyline(segs, { color: s.color, weight: 1.5, opacity: 0.45, interactive: false }).addTo(_map);
+  });
+
+  // Active satellite
+  const activeColor = (_activeSatIndex >= 0) ? _addedSats[_activeSatIndex].color : '#eab308';
+  const ECLIPSE_COLOR = '#cc3333';
+  const pastSplit = splitTrackByEclipse(track.past);
+  _trackPast = L.polyline(pastSplit.sunlit, { color: activeColor, weight: 2, opacity: 0.35, dashArray: '6,6', interactive: false }).addTo(_map);
+  _trackPastEcl = L.polyline(pastSplit.eclipsed, { color: ECLIPSE_COLOR, weight: 2, opacity: 0.35, dashArray: '6,6', interactive: false }).addTo(_map);
+  const futSplit = splitTrackByEclipse(track.future);
+  _trackFuture = L.polyline(futSplit.sunlit, { color: activeColor, weight: 2.5, opacity: 0.8, interactive: false }).addTo(_map);
+  _trackFutEcl = L.polyline(futSplit.eclipsed, { color: ECLIPSE_COLOR, weight: 2.5, opacity: 0.8, interactive: false }).addTo(_map);
+
+  // Footprint
+  const halfAngle = Math.acos(RE_KM / (RE_KM + satData.alt));
+  const satLatR = satData.lat * RAD;
+  const satLonR = satData.lon * RAD;
+  const encompassesPole = (Math.abs(satData.lat) + halfAngle * DEG) > 90;
+  const stepDeg = encompassesPole ? 1 : 3;
+  const rawPts = [];
+  for (let bear = 0; bear < 360; bear += stepDeg) {
+    const bR = bear * RAD;
+    const lat2 = Math.asin(Math.sin(satLatR) * Math.cos(halfAngle) + Math.cos(satLatR) * Math.sin(halfAngle) * Math.cos(bR));
+    let lon2 = satLonR + Math.atan2(Math.sin(bR) * Math.sin(halfAngle) * Math.cos(satLatR), Math.cos(halfAngle) - Math.sin(satLatR) * Math.sin(lat2));
+    lon2 = lon2 * DEG;
+    while (lon2 - satData.lon > 180)  lon2 -= 360;
+    while (lon2 - satData.lon < -180) lon2 += 360;
+    rawPts.push([lat2 * DEG, lon2]);
+  }
+  const footStyle = { color: 'rgba(255,255,255,0.5)', weight: 1.5, dashArray: '8,6', fillColor: 'rgba(255,255,255,0.04)', fillOpacity: 1, interactive: false };
+  if (encompassesPole) {
+    const poleLat = satData.lat > 0 ? 90 : -90;
+    const normPts = rawPts.map(p => { let lo = p[1]; while (lo > 180) lo -= 360; while (lo < -180) lo += 360; return [p[0], lo]; });
+    normPts.sort((a, b) => a[1] - b[1]);
+    const footPts = [[poleLat, -180]];
+    normPts.forEach(p => footPts.push(p));
+    footPts.push([poleLat, 180]);
+    _footprint = L.polygon(footPts, footStyle).addTo(_map);
+  } else {
+    const shift = satData.lon > 0 ? -360 : 360;
+    const shiftedPts = rawPts.map(p => [p[0], p[1] + shift]);
+    _footprint = L.layerGroup([L.polygon(rawPts, footStyle), L.polygon(shiftedPts, footStyle)]).addTo(_map);
+  }
+
+  // Satellite marker
+  _satMarker = L.circleMarker([satData.lat, satData.lon], {
+    radius: 7, color: '#fff', weight: 2, fillColor: activeColor, fillOpacity: 1, interactive: true, bubblingMouseEvents: false
+  }).bindTooltip(_satName, { permanent: true, direction: 'right', offset: [10, 0], className: 'sat-lbl' }).addTo(_map);
+
+  // LOS line (balloon to satellite)
+  const bp = getBalloonPosition(now);
+  if (bp) {
+    const la = lookAngles(satData.eci, satData.gmst, now);
+    if (la.el > 0) {
+      if (Math.abs(satData.lon - bp.lon) < 270) {
+        _losLine = L.polyline(
+          [[bp.lat, bp.lon], [satData.lat, satData.lon]],
+          { color: 'rgba(34,197,94,0.7)', weight: 2, dashArray: '6,4', interactive: false }
+        ).addTo(_map);
+      }
+    }
+  }
+
+  // Update balloon marker
+  updateBalloonMarker(now);
+}
+
+function fitMapToTrack() {
+  if (!_map || (!_trackPast && !_trackFuture)) return;
+  const bounds = L.latLngBounds([]);
+  if (_trackPast)   bounds.extend(_trackPast.getBounds());
+  if (_trackFuture) bounds.extend(_trackFuture.getBounds());
+  _map.fitBounds(bounds, { padding: [30, 30], animate: true });
+}
+
+/* ══════════════════════════════════════════════════
+   Display Update
+══════════════════════════════════════════════════ */
+function updateDisplay(satData, currentDate) {
+  if (!satData) {
+    ['sLat','sLon','sAlt','sAz','sEl','sRange','sVel','sPeriod','sDoppler','sDoppRate','sRxFreq','sOrbitNum'].forEach(id => {
+      document.getElementById(id).textContent = '\u2014';
+    });
+    return;
+  }
+
+  // Satellite LLA
+  document.getElementById('sLat').innerHTML  = satData.lat.toFixed(2) + '<span class="stat-unit">&deg;</span>';
+  document.getElementById('sLon').innerHTML  = satData.lon.toFixed(2) + '<span class="stat-unit">&deg;</span>';
+  document.getElementById('sAlt').innerHTML  = satData.alt.toFixed(2) + '<span class="stat-unit"> km</span>';
+
+  // Balloon LLA
+  const bp = getBalloonPosition(currentDate);
+  if (bp) {
+    document.getElementById('bLat').innerHTML = bp.lat.toFixed(4) + '<span class="stat-unit">&deg;</span>';
+    document.getElementById('bLon').innerHTML = bp.lon.toFixed(4) + '<span class="stat-unit">&deg;</span>';
+    document.getElementById('bAlt').innerHTML = (bp.alt_m / 1000).toFixed(2) + '<span class="stat-unit"> km</span>';
+  } else {
+    document.getElementById('bLat').textContent = '\u2014';
+    document.getElementById('bLon').textContent = '\u2014';
+    document.getElementById('bAlt').textContent = '\u2014';
+  }
+
+  // Look angles (from balloon to satellite)
+  const la = lookAngles(satData.eci, satData.gmst, currentDate);
+  document.getElementById('sAz').innerHTML    = la.az.toFixed(2) + '<span class="stat-unit">&deg;</span>';
+  document.getElementById('sEl').innerHTML    = la.el.toFixed(2) + '<span class="stat-unit">&deg;</span>';
+  document.getElementById('sRange').innerHTML = la.range.toFixed(1) + '<span class="stat-unit"> km</span>';
+  const elEl = document.getElementById('sEl');
+  elEl.style.color = la.el > 0 ? 'var(--green)' : 'var(--red)';
+
+  // Doppler shift
+  const f0_MHz = parseFloat(document.getElementById('carrierFreq').value) || 868;
+  const f0_Hz  = f0_MHz * 1e6;
+  const rr     = computeRangeRate(currentDate);
+  const doppler_Hz = -f0_Hz * (rr / C_KM_S);
+  const rxFreq_MHz = f0_MHz + doppler_Hz / 1e6;
+  const absDop = Math.abs(doppler_Hz);
+  let dopStr;
+  if (absDop >= 1000) dopStr = (doppler_Hz / 1000).toFixed(2) + '<span class="stat-unit"> kHz</span>';
+  else                dopStr = doppler_Hz.toFixed(1) + '<span class="stat-unit"> Hz</span>';
+  document.getElementById('sDoppler').innerHTML = dopStr;
+  document.getElementById('sDoppler').style.color = doppler_Hz > 0 ? 'var(--green)' : doppler_Hz < 0 ? 'var(--red)' : '';
+  {
+    const dt = 1;
+    const t2 = new Date(currentDate.getTime() + dt * 1000);
+    const rr2 = computeRangeRate(t2);
+    const doppler2 = -f0_Hz * (rr2 / C_KM_S);
+    const doppRate = (doppler2 - doppler_Hz) / dt;
+    const absDR = Math.abs(doppRate);
+    let drStr;
+    if (absDR >= 1000) drStr = (doppRate / 1000).toFixed(2) + '<span class="stat-unit"> kHz/s</span>';
+    else               drStr = doppRate.toFixed(2) + '<span class="stat-unit"> Hz/s</span>';
+    document.getElementById('sDoppRate').innerHTML = drStr;
+  }
+  document.getElementById('sRxFreq').innerHTML = rxFreq_MHz.toFixed(4) + '<span class="stat-unit"> MHz</span>';
+
+  // Orbital dynamics
+  const v = Math.sqrt(satData.vel.x**2 + satData.vel.y**2 + satData.vel.z**2);
+  document.getElementById('sVel').innerHTML = v.toFixed(3) + '<span class="stat-unit"> km/s</span>';
+  const T = orbitalPeriod();
+  document.getElementById('sPeriod').innerHTML = (T / 60).toFixed(1) + '<span class="stat-unit"> min</span>';
+  if (_satrec && _activeTLELine2) {
+    const revAtEpoch = parseInt(_activeTLELine2.slice(63, 68).trim(), 10) || 0;
+    const epochDate = tleEpochDate(_activeTLELine1);
+    const elapsedMin = (currentDate - epochDate) / 60000;
+    const meanMotionRevPerMin = _satrec.no / (2 * Math.PI);
+    const currentRev = revAtEpoch + Math.floor(elapsedMin * meanMotionRevPerMin);
+    document.getElementById('sOrbitNum').textContent = currentRev.toLocaleString();
+  }
+
+  // Visibility indicator
+  const visDot = document.getElementById('visDot');
+  const visTxt = document.getElementById('visText');
+  const visNext = document.getElementById('visNextPass');
+  if (la.el > 0) {
+    visDot.style.background = 'var(--green)';
+    visTxt.textContent = 'YES'; visTxt.style.color = 'var(--green)';
+    visNext.textContent = 'NOW'; visNext.style.color = 'var(--green)';
+  } else {
+    visDot.style.background = 'var(--red)';
+    visTxt.textContent = 'NO'; visTxt.style.color = 'var(--red)';
+    const nextAOS = computeNextAOS(currentDate);
+    if (nextAOS) {
+      const diffMs = nextAOS.getTime() - currentDate.getTime();
+      const totalMin = Math.floor(diffMs / 60000);
+      const days = Math.floor(totalMin / 1440);
+      const hrs = Math.floor((totalMin % 1440) / 60);
+      const mins = totalMin % 60;
+      let countdown = '';
+      if (days > 0) countdown += days + 'd ';
+      countdown += String(hrs).padStart(2, '0') + 'h ' + String(mins).padStart(2, '0') + 'm';
+      visNext.textContent = countdown; visNext.style.color = 'var(--text)';
+    } else {
+      visNext.textContent = '\u2014'; visNext.style.color = 'var(--text)';
+    }
+  }
+
+  // Polar plot
+  drawPolarPlot(la.az, la.el);
+}
+
+/* ══════════════════════════════════════════════════
+   Time Controller
+══════════════════════════════════════════════════ */
+function getCurrentTime() {
+  return _liveMode ? new Date() : (_simTime || new Date());
+}
+
+function setLiveMode() {
+  _liveMode = true; _simTime = null;
+  document.getElementById('btnLive').classList.add('active');
+  document.getElementById('btnSim').classList.remove('active');
+  document.querySelector('.time-ctrl-inputs').classList.remove('visible');
+  _lastTrackTime = 0;
+  tick();
+}
+
+function setSimMode() {
+  _liveMode = false;
+  if (!_simTime) _simTime = new Date();
+  document.getElementById('btnSim').classList.add('active');
+  document.getElementById('btnLive').classList.remove('active');
+  document.querySelector('.time-ctrl-inputs').classList.add('visible');
+  syncSimInputs();
+  _lastTrackTime = 0;
+  tick();
+}
+
+function syncSimInputs() {
+  if (!_simTime) return;
+  const iso = _simTime.toISOString();
+  document.getElementById('simDate').value = iso.slice(0, 10);
+  document.getElementById('simTime').value = iso.slice(11, 19);
+}
+
+function applyManualTime() {
+  const dateStr = document.getElementById('simDate').value;
+  const timeStr = document.getElementById('simTime').value;
+  if (!dateStr || !timeStr) return;
+  _simTime = new Date(dateStr + 'T' + timeStr + 'Z');
+  if (isNaN(_simTime.getTime())) { _simTime = new Date(); }
+  _lastTrackTime = 0;
+  tick();
+}
+
+function stepTime(deltaSec) {
+  if (_liveMode) setSimMode();
+  if (!_simTime) _simTime = new Date();
+  _simTime = new Date(_simTime.getTime() + deltaSec * 1000);
+  syncSimInputs();
+  _lastTrackTime = 0;
+  _polarPassArc = null; _polarPassCheckTime = 0;
+  tick();
+}
+
+/* ══════════════════════════════════════════════════
+   Polar Plot
+══════════════════════════════════════════════════ */
+let _polarPassArc = null;
+let _polarPassCheckTime = 0;
+
+function computePolarPassArc(now) {
+  if (!_satrec) { _polarPassArc = null; return; }
+  const sat = propagateAt(now);
+  if (!sat) { _polarPassArc = null; return; }
+  const la = lookAngles(sat.eci, sat.gmst, now);
+  let searchStart, searchEnd;
+  if (la.el > 0) {
+    let aosTime = now;
+    for (let dt = 0; dt < 1200; dt += 5) {
+      const t = new Date(now.getTime() - dt * 1000);
+      const s = propagateAt(t);
+      if (!s) break;
+      const l = lookAngles(s.eci, s.gmst, t);
+      if (l.el <= 0) { aosTime = new Date(t.getTime() + 5000); break; }
+      aosTime = t;
+    }
+    let losTime = now;
+    for (let dt = 0; dt < 1200; dt += 5) {
+      const t = new Date(now.getTime() + dt * 1000);
+      const s = propagateAt(t);
+      if (!s) break;
+      const l = lookAngles(s.eci, s.gmst, t);
+      if (l.el <= 0) { losTime = new Date(t.getTime() - 5000); break; }
+      losTime = t;
+    }
+    searchStart = aosTime; searchEnd = losTime;
+  } else {
+    let aosTime = null, losTime = null;
+    for (let dt = 0; dt < 6000; dt += 15) {
+      const t = new Date(now.getTime() + dt * 1000);
+      const s = propagateAt(t);
+      if (!s) continue;
+      const l = lookAngles(s.eci, s.gmst, t);
+      if (l.el > 0 && !aosTime) aosTime = t;
+      else if (l.el <= 0 && aosTime) { losTime = t; break; }
+    }
+    if (!aosTime || !losTime) { _polarPassArc = null; return; }
+    searchStart = aosTime; searchEnd = losTime;
+  }
+  const duration = searchEnd.getTime() - searchStart.getTime();
+  const stepMs = Math.max(1000, duration / 200);
+  const points = [];
+  for (let ms = 0; ms <= duration; ms += stepMs) {
+    const t = new Date(searchStart.getTime() + ms);
+    const s = propagateAt(t);
+    if (!s) continue;
+    const l = lookAngles(s.eci, s.gmst, t);
+    if (l.el >= 0) points.push({ az: l.az, el: l.el, time: t.getTime() });
+  }
+  const sEnd = propagateAt(searchEnd);
+  if (sEnd) {
+    const lEnd = lookAngles(sEnd.eci, sEnd.gmst, searchEnd);
+    if (lEnd.el >= 0) points.push({ az: lEnd.az, el: lEnd.el, time: searchEnd.getTime() });
+  }
+  if (points.length < 2) { _polarPassArc = null; return; }
+  _polarPassArc = { points, aosTime: searchStart.getTime(), losTime: searchEnd.getTime() };
+}
+
+function drawPolarPlot(azDeg, elDeg) {
+  const canvas = document.getElementById('polarPlot');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const cx = W / 2, cy = H / 2;
+  const R = Math.min(cx, cy) - 34;
+  const satColor = (_activeSatIndex >= 0 && _addedSats[_activeSatIndex]) ? _addedSats[_activeSatIndex].color : '#eab308';
+  const hexToRgba = (hex, a) => {
+    const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+    return `rgba(${r},${g},${b},${a})`;
+  };
+  function azElToXY(az, el) {
+    const r = R * (1 - Math.max(0, el) / 90);
+    const rad = (az - 90) * Math.PI / 180;
+    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+  }
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#0e1117';
+  ctx.fillRect(0, 0, W, H);
+  for (let el = 0; el <= 90; el += 30) {
+    const r = R * (1 - el / 90);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 0.8; ctx.stroke();
+    if (el > 0 && el < 90) {
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(el + '\u00B0', cx, cy - r + 10);
+    }
+  }
+  const azimuths = [0, 45, 90, 135, 180, 225, 270, 315];
+  const labels = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  azimuths.forEach((az, i) => {
+    const rad = (az - 90) * Math.PI / 180;
+    const x1 = cx + R * Math.cos(rad), y1 = cy + R * Math.sin(rad);
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x1, y1);
+    ctx.strokeStyle = (az % 90 === 0) ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 0.8; ctx.stroke();
+    const lx = cx + (R + 10) * Math.cos(rad), ly = cy + (R + 10) * Math.sin(rad);
+    ctx.fillStyle = (az % 90 === 0) ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.3)';
+    ctx.font = (az % 90 === 0) ? 'bold 10px sans-serif' : '8px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(labels[i], lx, ly);
+  });
+
+  const nowMs = Date.now();
+  if (!_polarPassArc || nowMs - _polarPassCheckTime > 10000) {
+    _polarPassCheckTime = nowMs;
+    computePolarPassArc(getCurrentTime());
+  }
+  if (_polarPassArc && _polarPassArc.points.length > 1) {
+    const pts = _polarPassArc.points;
+    ctx.beginPath();
+    const p0 = azElToXY(pts[0].az, pts[0].el);
+    ctx.moveTo(p0.x, p0.y);
+    for (let i = 1; i < pts.length; i++) { const p = azElToXY(pts[i].az, pts[i].el); ctx.lineTo(p.x, p.y); }
+    ctx.strokeStyle = hexToRgba(satColor, 0.25); ctx.lineWidth = 2; ctx.stroke();
+    const currentTime = getCurrentTime().getTime();
+    if (currentTime >= _polarPassArc.aosTime) {
+      ctx.beginPath(); let started = false;
+      for (let i = 0; i < pts.length; i++) {
+        if (pts[i].time > currentTime) break;
+        const p = azElToXY(pts[i].az, pts[i].el);
+        if (!started) { ctx.moveTo(p.x, p.y); started = true; } else ctx.lineTo(p.x, p.y);
+      }
+      ctx.strokeStyle = hexToRgba(satColor, 0.7); ctx.lineWidth = 2; ctx.stroke();
+    }
+    const pAOS = azElToXY(pts[0].az, pts[0].el);
+    const pLOS = azElToXY(pts[pts.length-1].az, pts[pts.length-1].el);
+    ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '8px sans-serif';
+    ctx.textAlign = pAOS.x > cx ? 'right' : 'left';
+    ctx.fillText('AOS', pAOS.x + (pAOS.x > cx ? -7 : 7), pAOS.y + 3);
+    ctx.textAlign = pLOS.x > cx ? 'right' : 'left';
+    ctx.fillText('LOS', pLOS.x + (pLOS.x > cx ? -7 : 7), pLOS.y + 3);
+    let tcaIdx = 0, maxEl = -1;
+    pts.forEach((pt, i) => { if (pt.el > maxEl) { maxEl = pt.el; tcaIdx = i; } });
+    const pTCA = azElToXY(pts[tcaIdx].az, pts[tcaIdx].el);
+    ctx.beginPath(); ctx.arc(pTCA.x, pTCA.y, 3, 0, 2 * Math.PI);
+    ctx.fillStyle = hexToRgba(satColor, 0.4); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '8px sans-serif';
+    ctx.textAlign = pTCA.x > cx ? 'right' : 'left';
+    ctx.fillText('TCA ' + maxEl.toFixed(0) + '\u00B0', pTCA.x + (pTCA.x > cx ? -6 : 6), pTCA.y + 3);
+  }
+  if (azDeg !== null && elDeg !== null && elDeg >= 0) {
+    const sp = azElToXY(azDeg, elDeg);
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, 5, 0, 2 * Math.PI);
+    ctx.fillStyle = satColor; ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = satColor; ctx.font = 'bold 9px sans-serif';
+    ctx.textAlign = sp.x > cx ? 'right' : 'left';
+    ctx.fillText(`Az ${azDeg.toFixed(1)}\u00B0 El ${elDeg.toFixed(1)}\u00B0`, sp.x + (sp.x > cx ? -8 : 8), sp.y + 3);
+  } else if (!_polarPassArc) {
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '10px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('No pass', cx, cy);
+  }
+}
+
+/* ══════════════════════════════════════════════════
+   Main Tick Loop
+══════════════════════════════════════════════════ */
+let _lastTrack = { past: [], future: [] };
+
+function tick() {
+  const now = getCurrentTime();
+  if (!_satrec) return;
+  const satData = propagateAt(now);
+  if (!satData) { setStatus('Propagation error \u2014 TLE may be too old', true); return; }
+  const elapsed = Date.now() - _lastTrackTime;
+  if (elapsed > TRACK_REFRESH_MS || _lastTrackTime === 0) {
+    _lastTrack = computeGroundTrack(now);
+    _lastTrackTime = Date.now();
+  }
+  updateDisplay(satData, now);
+  updateTerminator(now);
+  updateMapLayers(satData, _lastTrack);
+  updateBalloonOverlay();
+  if (!_initialFitDone && _trackFuture) {
+    _initialFitDone = true;
+    setTimeout(fitMapToTrack, 200);
+  }
+}
+
+setInterval(() => { if (_liveMode) tick(); }, 1000);
+
+/* ══════════════════════════════════════════════════
+   Settings
+══════════════════════════════════════════════════ */
+function toggleSettings() {
+  const ov = document.getElementById('settingsOverlay');
+  if (ov.classList.contains('open')) { closeSettings(); return; }
+  document.getElementById('carrierFreqS').value = document.getElementById('carrierFreq').value;
+  document.getElementById('trackOrbitsS').value = document.getElementById('trackOrbits').value;
+  document.getElementById('trackOrbitsValS').textContent = document.getElementById('trackOrbits').value;
+  document.getElementById('scrollStepS').value = String(_scrollStepSec);
+  document.getElementById('mapStyleS').value = _currentMapStyle;
+  ov.classList.add('open');
+}
+function closeSettings() {
+  document.getElementById('settingsOverlay').classList.remove('open');
+}
+function openSatPopup() {
+  document.getElementById('satPopupOverlay').style.display = 'flex';
+}
+function closeSatPopup() {
+  document.getElementById('satPopupOverlay').style.display = 'none';
+}
+function applySettings() {
+  document.getElementById('carrierFreq').value = document.getElementById('carrierFreqS').value;
+  document.getElementById('trackOrbits').value = document.getElementById('trackOrbitsS').value;
+  document.getElementById('trackOrbitsVal').textContent = document.getElementById('trackOrbitsS').value;
+  _scrollStepSec = parseInt(document.getElementById('scrollStepS').value) || 10;
+  const newStyle = document.getElementById('mapStyleS').value;
+  if (newStyle !== _currentMapStyle) applyMapStyle(newStyle);
+  _lastTrackTime = 0;
+  tick();
+  saveSettings();
+  closeSettings();
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const sl = document.getElementById('trackOrbitsS');
+  if (sl) sl.addEventListener('input', () => {
+    document.getElementById('trackOrbitsValS').textContent = sl.value;
+  });
+});
+
+/* ══════════════════════════════════════════════════
+   Pass Prediction (uses moving balloon)
+══════════════════════════════════════════════════ */
+function computeNextAOS(fromDate) {
+  if (!_satrec) return null;
+  const step = 30;
+  const maxSteps = Math.ceil(86400 / step);
+  let wasAbove = false;
+  for (let i = 0; i <= maxSteps; i++) {
+    const t = new Date(fromDate.getTime() + i * step * 1000);
+    const sat = propagateAt(t);
+    if (!sat) continue;
+    const la = lookAngles(sat.eci, sat.gmst, t);
+    if (la.el > 0) {
+      if (!wasAbove && i > 0) return t;
+      wasAbove = true;
+    } else {
+      wasAbove = false;
+    }
+  }
+  return null;
+}
+
+function findPasses(startDate, durationSec, direction, minEl, satrecOverride) {
+  const sr = satrecOverride || _satrec;
+  if (!sr) return [];
+  const passes = [];
+  const step = 30;
+  const dir = direction === 'backward' ? -1 : 1;
+  const totalSteps = Math.ceil(Math.abs(durationSec) / step);
+  let inPass = false;
+  let passStart = null;
+  let maxElData = null;
+  let maxEl = -999;
+  for (let i = 0; i <= totalSteps; i++) {
+    const t = new Date(startDate.getTime() + i * step * dir * 1000);
+    const sat = propagateSatAt(sr, t);
+    if (!sat) continue;
+    const la = lookAngles(sat.eci, sat.gmst, t);
+    if (la.el > 0) {
+      if (!inPass) { inPass = true; passStart = { time: t, az: la.az, el: la.el }; maxEl = la.el; maxElData = { time: t, az: la.az, el: la.el }; }
+      if (la.el > maxEl) { maxEl = la.el; maxElData = { time: t, az: la.az, el: la.el }; }
+    } else if (inPass) {
+      const tcaRefined = refineTCA(new Date(maxElData.time.getTime() - step * 1000), new Date(maxElData.time.getTime() + step * 1000), sr);
+      if (tcaRefined.el >= minEl) {
+        const aosBelow = new Date(passStart.time.getTime() - 2 * step * 1000);
+        const aosRefined = refineElevCrossing(aosBelow, tcaRefined.time, dir, minEl, sr);
+        const losBelow = new Date(t.getTime() + 2 * step * 1000);
+        const losRefined = refineElevCrossing(tcaRefined.time, losBelow, dir, minEl, sr);
+        passes.push({ aos: aosRefined, tca: tcaRefined, los: losRefined });
+      }
+      inPass = false; passStart = null; maxElData = null; maxEl = -999;
+    }
+  }
+  if (direction === 'backward') passes.sort((a, b) => b.aos.time - a.aos.time);
+  else passes.sort((a, b) => a.aos.time - b.aos.time);
+  return passes;
+}
+
+function refineElevCrossing(t1, t2, dir, targetEl, satrecOverride) {
+  const sr = satrecOverride || _satrec;
+  if (targetEl === undefined) targetEl = 0;
+  let lo = t1.getTime(), hi = t2.getTime();
+  if (lo > hi) [lo, hi] = [hi, lo];
+  const satLo0 = propagateSatAt(sr, new Date(lo));
+  const loIsBelow = satLo0 ? lookAngles(satLo0.eci, satLo0.gmst, new Date(lo)).el <= targetEl : true;
+  for (let iter = 0; iter < 25; iter++) {
+    const mid = (lo + hi) / 2;
+    const sat = propagateSatAt(sr, new Date(mid));
+    if (!sat) break;
+    const la = lookAngles(sat.eci, sat.gmst, new Date(mid));
+    const midIsBelow = la.el <= targetEl;
+    if (midIsBelow === loIsBelow) lo = mid; else hi = mid;
+  }
+  const tCross = new Date((lo + hi) / 2);
+  const sat = propagateSatAt(sr, tCross);
+  if (!sat) return { time: tCross, az: 0, el: targetEl };
+  const la = lookAngles(sat.eci, sat.gmst, tCross);
+  return { time: tCross, az: la.az, el: la.el };
+}
+
+function refineTCA(t1, t2, satrecOverride) {
+  const sr = satrecOverride || _satrec;
+  const gr = (Math.sqrt(5) + 1) / 2;
+  let a = t1.getTime(), b = t2.getTime();
+  for (let iter = 0; iter < 25; iter++) {
+    const c = b - (b - a) / gr;
+    const d = a + (b - a) / gr;
+    const satC = propagateSatAt(sr, new Date(c));
+    const satD = propagateSatAt(sr, new Date(d));
+    const elC = satC ? lookAngles(satC.eci, satC.gmst, new Date(c)).el : -999;
+    const elD = satD ? lookAngles(satD.eci, satD.gmst, new Date(d)).el : -999;
+    if (elC > elD) b = d; else a = c;
+  }
+  const tMax = new Date((a + b) / 2);
+  const sat = propagateSatAt(sr, tMax);
+  if (!sat) return { time: tMax, az: 0, el: 0 };
+  const la = lookAngles(sat.eci, sat.gmst, tMax);
+  return { time: tMax, az: la.az, el: la.el };
+}
+
+let _lastPassPrediction = null;
+
+function runPrediction() {
+  if (_addedSats.length === 0) {
+    document.getElementById('passResults').innerHTML = '<div class="predict-status" style="color:var(--red)">Load a satellite first.</div>';
+    return;
+  }
+  if (_balloonWaypoints.length === 0) {
+    document.getElementById('passResults').innerHTML = '<div class="predict-status" style="color:var(--red)">Load balloon waypoints first (Settings).</div>';
+    return;
+  }
+  const direction = document.getElementById('predDir').value;
+  const hours = parseFloat(document.getElementById('predHours').value) || 24;
+  const minEl = parseFloat(document.getElementById('predMinEl').value) || 5;
+  const durationSec = hours * 3600;
+  const startDate = getCurrentTime();
+  document.getElementById('passResults').innerHTML = '<div class="predict-status">Computing passes...</div>';
+  setTimeout(() => {
+    let allPasses = [];
+    _addedSats.forEach(s => {
+      const passes = findPasses(startDate, durationSec, direction, minEl, s.satrec);
+      passes.forEach(p => { p.satName = s.entry.name; p.satColor = s.color; p.satNorad = s.entry.norad; });
+      allPasses = allPasses.concat(passes);
+    });
+    if (direction === 'backward') allPasses.sort((a, b) => b.aos.time - a.aos.time);
+    else allPasses.sort((a, b) => a.aos.time - b.aos.time);
+    _lastPassPrediction = { passes: allPasses, startDate, direction, hours, minEl, durationSec };
+    renderPasses(allPasses);
+  }, 50);
+}
+
+function exportPasses() {
+  if (!_lastPassPrediction || _lastPassPrediction.passes.length === 0) {
+    alert('No pass predictions to export. Run a prediction first.');
+    return;
+  }
+  const p = _lastPassPrediction;
+  const fmtD = d => d.getUTCFullYear() + '-' + String(d.getUTCMonth()+1).padStart(2,'0') + '-' + String(d.getUTCDate()).padStart(2,'0') + ' ' + String(d.getUTCHours()).padStart(2,'0') + ':' + String(d.getUTCMinutes()).padStart(2,'0') + ':' + String(d.getUTCSeconds()).padStart(2,'0') + ' UTC';
+  const endDate = new Date(p.startDate.getTime() + (p.direction === 'forward' ? 1 : -1) * p.durationSec * 1000);
+  const fromDate = p.direction === 'forward' ? p.startDate : endDate;
+  const toDate = p.direction === 'forward' ? endDate : p.startDate;
+  let txt = '';
+  txt += '='.repeat(60) + '\n';
+  txt += '  CORAL \u2014 Pass Predictions Report\n';
+  txt += '='.repeat(60) + '\n\n';
+  txt += 'Satellites:\n';
+  _addedSats.forEach(s => {
+    txt += '  ' + s.entry.name + '  (NORAD ' + s.entry.norad + ')\n';
+    txt += '    ' + s.entry.line1 + '\n';
+    txt += '    ' + s.entry.line2 + '\n';
+  });
+  txt += '\n';
+  txt += 'Balloon Waypoints: ' + _balloonWaypoints.length + ' waypoint(s)\n';
+  if (_balloonWaypoints.length > 0) {
+    txt += '  Start: ' + fmtD(_balloonWaypoints[0].time) + ' \u2014 ' + _balloonWaypoints[0].lat.toFixed(4) + '\u00B0 N, ' + _balloonWaypoints[0].lon.toFixed(4) + '\u00B0 E, ' + _balloonWaypoints[0].alt_m.toFixed(0) + ' m\n';
+    const last = _balloonWaypoints[_balloonWaypoints.length - 1];
+    txt += '  End:   ' + fmtD(last.time) + ' \u2014 ' + last.lat.toFixed(4) + '\u00B0 N, ' + last.lon.toFixed(4) + '\u00B0 E, ' + last.alt_m.toFixed(0) + ' m\n';
+  }
+  txt += '\nPropagation:\n';
+  txt += '  From: ' + fmtD(fromDate) + '\n';
+  txt += '  To:   ' + fmtD(toDate) + '\n';
+  txt += '  Direction: ' + p.direction + '\n';
+  txt += '  Min Elevation: ' + p.minEl + '\u00B0\n\n';
+  txt += '-'.repeat(60) + '\n';
+  txt += '  ' + p.passes.length + ' pass(es) found\n';
+  txt += '-'.repeat(60) + '\n\n';
+  p.passes.forEach((pass, i) => {
+    txt += 'Pass #' + (i+1) + ' ' + (pass.satName || _satName || '') + '  |  Max El: ' + pass.tca.el.toFixed(1) + '\u00B0\n';
+    txt += '  AOS: ' + fmtD(pass.aos.time) + '  Az: ' + pass.aos.az.toFixed(1) + '\u00B0  El: ' + pass.aos.el.toFixed(1) + '\u00B0\n';
+    txt += '  TCA: ' + fmtD(pass.tca.time) + '  Az: ' + pass.tca.az.toFixed(1) + '\u00B0  El: ' + pass.tca.el.toFixed(1) + '\u00B0\n';
+    txt += '  LOS: ' + fmtD(pass.los.time) + '  Az: ' + pass.los.az.toFixed(1) + '\u00B0  El: ' + pass.los.el.toFixed(1) + '\u00B0\n\n';
+  });
+  txt += '='.repeat(60) + '\n';
+  txt += '  Generated by CORAL \u2014 ' + fmtD(new Date()) + '\n';
+  txt += '='.repeat(60) + '\n';
+  document.getElementById('exportText').value = txt;
+  document.getElementById('exportOverlay').classList.add('open');
+}
+
+function renderPasses(passes) {
+  const container = document.getElementById('passResults');
+  if (passes.length === 0) { container.innerHTML = '<div class="predict-status">No passes found.</div>'; return; }
+  let html = '<div class="pass-list">';
+  passes.forEach((p, idx) => {
+    const maxEl = p.tca.el;
+    const elClass = maxEl >= 45 ? 'pass-maxel-high' : maxEl >= 20 ? 'pass-maxel-med' : 'pass-maxel-low';
+    html += `<div class="pass-card" onclick="goToPass(${p.aos.time.getTime()}, this, ${p.satNorad || 0})" title="Click to simulate this pass">`;
+    html += `<div class="pass-header"><span class="pass-num">#${idx + 1} ${p.satName || _satName || ''}</span><span class="pass-maxel ${elClass}">Max El: ${maxEl.toFixed(1)}&deg;</span></div>`;
+    html += `<table><tr><th></th><th>UTC</th><th>Az</th><th>El</th></tr>`;
+    html += passRow('AOS', 'aos', p.aos);
+    html += passRow('TCA', 'tca', p.tca);
+    html += passRow('LOS', 'los', p.los);
+    html += `</table></div>`;
+  });
+  html += '</div>';
+  container.innerHTML = html;
+}
+
+function passRow(label, cls, data) {
+  const t = data.time;
+  const utc = t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0') + '-' + String(t.getUTCDate()).padStart(2, '0') + ' ' + String(t.getUTCHours()).padStart(2, '0') + ':' + String(t.getUTCMinutes()).padStart(2, '0') + ':' + String(t.getUTCSeconds()).padStart(2, '0');
+  return `<tr><td class="pass-label pass-label-${cls}">${label}</td><td>${utc}</td><td>${data.az.toFixed(1)}&deg;</td><td>${data.el.toFixed(1)}&deg;</td></tr>`;
+}
+
+function goToPass(aosTimestamp, clickedEl, satNorad) {
+  if (satNorad) {
+    const idx = _addedSats.findIndex(s => s.entry.norad === satNorad);
+    if (idx >= 0 && idx !== _activeSatIndex) setActiveSat(idx);
+  }
+  const aosDate = new Date(aosTimestamp);
+  _simTime = aosDate;
+  _polarPassArc = null; _polarPassCheckTime = 0;
+  if (clickedEl) {
+    document.querySelectorAll('.pass-card.selected').forEach(el => el.classList.remove('selected'));
+    clickedEl.classList.add('selected');
+  }
+  setSimMode();
+}
+
+function initResultsScroll() {
+  const el = document.getElementById('passResults');
+  if (!el) return;
+  el.addEventListener('wheel', function(e) {
+    const list = el.querySelector('.pass-list');
+    if (!list) return;
+    e.preventDefault();
+    const firstCard = list.querySelector('.pass-card');
+    const rowH = firstCard ? (firstCard.offsetHeight + 5) : 80;
+    list.scrollBy({ top: e.deltaY > 0 ? rowH : -rowH, behavior: 'smooth' });
+  }, { passive: false });
+}
+
+/* ══════════════════════════════════════════════════
+   Init
+══════════════════════════════════════════════════ */
+restoreSettings();
+restoreBalloonFromStorage();
+initMap();
+drawPolarPlot(null, null);
+initResultsScroll();
+
+if (restoreTLECache()) {
+  // Restored
+} else {
+  // No cache
+}
+
+updateTerminator(new Date());
+updateBalloonOverlay();
+updateBalloonMarker(new Date());
+
+setInterval(() => {
+  if (!_satrec) updateTerminator(getCurrentTime());
+}, 60000);
+
+/* ══════════════════════════════════════════════════
+   Tab Switching & STATS
+══════════════════════════════════════════════════ */
+function switchTab(tab) {
+  document.getElementById('tabTrack').classList.toggle('active', tab === 'track');
+  document.getElementById('tabStats').classList.toggle('active', tab === 'stats');
+  document.getElementById('btnTabTrack').classList.toggle('active', tab === 'track');
+  document.getElementById('btnTabStats').classList.toggle('active', tab === 'stats');
+  if (tab === 'track') {
+    setTimeout(() => { if (typeof map !== 'undefined' && map) map.invalidateSize(); }, 100);
+  }
+  if (tab === 'stats') refreshStats();
+}
+
+function refreshStats() {
+  const pred = _lastPassPrediction;
+  if (!pred || pred.passes.length === 0) {
+    document.getElementById('kpiTotalPasses').textContent = '0';
+    document.getElementById('kpiDailyPasses').textContent = '—';
+    document.getElementById('kpiContactTime').textContent = '—';
+    document.getElementById('kpiDataTx').textContent = '—';
+    clearElevChart('Run Pass Prediction first');
+    return;
+  }
+  const passes = pred.passes;
+  const totalPasses = passes.length;
+
+  // total contact time in seconds
+  let totalContactSec = 0;
+  passes.forEach(p => {
+    totalContactSec += (p.los.time.getTime() - p.aos.time.getTime()) / 1000;
+  });
+
+  // avg passes per day — count passes per calendar day (UTC) then average
+  const dayBuckets = {};
+  passes.forEach(p => {
+    const d = p.aos.time.toISOString().slice(0, 10); // "YYYY-MM-DD"
+    dayBuckets[d] = (dayBuckets[d] || 0) + 1;
+  });
+  const dayCounts = Object.values(dayBuckets);
+  const dailyPasses = (dayCounts.reduce((a, b) => a + b, 0) / dayCounts.length).toFixed(2);
+
+  // format contact time
+  const hrs = Math.floor(totalContactSec / 3600);
+  const mins = Math.floor((totalContactSec % 3600) / 60);
+  const secs = Math.floor(totalContactSec % 60);
+  const contactStr = (hrs > 0 ? hrs + 'h ' : '') + mins + 'm ' + secs + 's';
+
+  // data budget
+  const dataRate = parseFloat(document.getElementById('dataRate').value) || 380;
+  const totalBits = totalContactSec * dataRate;
+  let dataStr;
+  if (totalBits >= 8e9) dataStr = (totalBits / 8e9).toFixed(2) + ' GB';
+  else if (totalBits >= 8e6) dataStr = (totalBits / 8e6).toFixed(2) + ' MB';
+  else if (totalBits >= 8e3) dataStr = (totalBits / 8e3).toFixed(2) + ' KB';
+  else dataStr = (totalBits / 8).toFixed(0) + ' B';
+
+  document.getElementById('kpiTotalPasses').textContent = totalPasses;
+  document.getElementById('kpiDailyPasses').textContent = dailyPasses;
+  document.getElementById('kpiContactTime').textContent = contactStr;
+  document.getElementById('kpiDataTx').textContent = dataStr + ' @ ' + dataRate + ' bps';
+
+  drawElevChart(passes);
+}
+
+function clearElevChart(msg) {
+  const canvas = document.getElementById('elevChart');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const box = canvas.parentElement;
+  const boxRect = box.getBoundingClientRect();
+  const titleEl = box.querySelector('.chart-title');
+  const titleH = titleEl ? titleEl.getBoundingClientRect().height + 8 : 30;
+  const w = boxRect.width - 36;
+  const h = Math.max(boxRect.height - titleH - 28, 100);
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  ctx.scale(dpr, dpr);
+  ctx.fillStyle = '#0e1117';
+  ctx.fillRect(0, 0, w, h);
+  if (msg) {
+    ctx.fillStyle = '#8b949e';
+    ctx.font = '13px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(msg, w / 2, h / 2);
+  }
+}
+
+function drawElevChart(passes) {
+  const canvas = document.getElementById('elevChart');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const box = canvas.parentElement;
+  const boxRect = box.getBoundingClientRect();
+  const titleEl = box.querySelector('.chart-title');
+  const titleH = titleEl ? titleEl.getBoundingClientRect().height + 8 : 30;
+  const w = boxRect.width - 36; // account for padding
+  const h = Math.max(boxRect.height - titleH - 28, 200); // account for padding
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  ctx.scale(dpr, dpr);
+
+  // background
+  ctx.fillStyle = '#0e1117';
+  ctx.fillRect(0, 0, w, h);
+
+  if (!passes.length) return;
+
+  const pad = { top: 20, right: 20, bottom: 40, left: 50 };
+  const pw = w - pad.left - pad.right;
+  const ph = h - pad.top - pad.bottom;
+
+  // time range
+  const t0 = passes.reduce((m, p) => Math.min(m, p.aos.time.getTime()), Infinity);
+  const t1 = passes.reduce((m, p) => Math.max(m, p.los.time.getTime()), -Infinity);
+  const tSpan = t1 - t0 || 1;
+
+  // grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+  ctx.lineWidth = 1;
+  for (let el = 0; el <= 90; el += 15) {
+    const y = pad.top + ph - (el / 90) * ph;
+    ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + pw, y); ctx.stroke();
+    ctx.fillStyle = '#8b949e'; ctx.font = '10px monospace'; ctx.textAlign = 'right';
+    ctx.fillText(el + '°', pad.left - 6, y + 3);
+  }
+
+  // time axis labels
+  ctx.fillStyle = '#8b949e'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
+  const numLabels = Math.min(8, Math.floor(pw / 80));
+  for (let i = 0; i <= numLabels; i++) {
+    const t = t0 + (i / numLabels) * tSpan;
+    const x = pad.left + (i / numLabels) * pw;
+    const d = new Date(t);
+    const lbl = String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + String(d.getUTCDate()).padStart(2, '0') + ' ' +
+                String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+    ctx.fillText(lbl, x, h - pad.bottom + 18);
+    ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + ph); ctx.stroke();
+  }
+
+  // axis labels
+  ctx.save();
+  ctx.fillStyle = '#8b949e'; ctx.font = '11px Segoe UI, sans-serif';
+  ctx.translate(14, pad.top + ph / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = 'center';
+  ctx.fillText('Elevation (°)', 0, 0);
+  ctx.restore();
+  ctx.fillStyle = '#8b949e'; ctx.font = '11px Segoe UI, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Time (UTC)', pad.left + pw / 2, h - 2);
+
+  // draw passes as arcs
+  passes.forEach(p => {
+    const color = p.satColor || '#1f6feb';
+    const aosT = p.aos.time.getTime();
+    const losT = p.los.time.getTime();
+    const tcaT = p.tca.time.getTime();
+    const steps = 30;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let s = 0; s <= steps; s++) {
+      const frac = s / steps;
+      const t = aosT + frac * (losT - aosT);
+      // parabolic approximation: el = tca.el * (1 - ((t - tcaT) / half)^2)
+      const half = (losT - aosT) / 2;
+      const center = (aosT + losT) / 2;
+      const rel = (t - center) / (half || 1);
+      const el = Math.max(0, p.tca.el * (1 - rel * rel));
+      const x = pad.left + ((t - t0) / tSpan) * pw;
+      const y = pad.top + ph - (el / 90) * ph;
+      if (s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // TCA dot
+    const tcaX = pad.left + ((tcaT - t0) / tSpan) * pw;
+    const tcaY = pad.top + ph - (p.tca.el / 90) * ph;
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(tcaX, tcaY, 3, 0, Math.PI * 2); ctx.fill();
+  });
+}
+</script>
+</body>
+</html>
